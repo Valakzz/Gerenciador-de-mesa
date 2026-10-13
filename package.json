@@ -1,0 +1,21 @@
+{
+  "name": "gerenciador-de-mesas",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test --test-concurrency=1 test/garcom-kitchen-flow.test.js test/cashier-flow.test.js",
+    "test:postgres": "node --test --test-concurrency=1 test/garcom-kitchen-flow.test.js test/cashier-flow.test.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "pg": "^8.21.0"
+  }
+}
