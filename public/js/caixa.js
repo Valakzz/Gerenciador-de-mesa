@@ -272,4 +272,4 @@ byId('accounts').addEventListener('click', (event) => {
 });
 byId('refresh').addEventListener('click', loadAccounts);
 loadAccounts();
-setInterval(loadAccounts, 5000);
+setInterval(loadAccounts, 180000); // Atualiza a lista de contas a cada 180 segundos
