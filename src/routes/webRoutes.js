@@ -5,6 +5,7 @@ const router = Router();
 const viewsDirectory = fileURLToPath(new URL("../../views/", import.meta.url));
 
 router.get("/", (_, response) => response.redirect(302, "/garcom"));
+//router.get("/", (_, response) => response.sendFile(`${viewsDirectory}cardapio.html`));
 router.get("/gerenciador", (_, response) => response.sendFile(`${viewsDirectory}gerenciador.html`));
 router.get("/garcom", (_, response) => response.sendFile(`${viewsDirectory}garcom.html`));
 router.get("/cozinha", (_, response) => response.sendFile(`${viewsDirectory}cozinha.html`));
