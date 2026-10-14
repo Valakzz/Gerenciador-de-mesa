@@ -3,7 +3,7 @@
 
 ## 📋 Sobre o Projeto
 
-Este **Gerenciador de Mesas** foi desenvolvido como projeto para a disciplina de **Web 2**, com o objetivo de criar um sistema completo para gerenciamento de pedidos em restaurantes.
+Este **Gerenciador de Mesas** foi desenvolvido inicialmente como um projeto para a disciplina de **Web 2** no curso de ADS, com o objetivo de criar um sistema completo para gerenciamento de pedidos em restaurantes.
 
 O sistema permite que atendentes controlem mesas, adicionem pedidos, visualizem o cardápio por categorias e imprimam contas em formato de nota fiscal térmica.
 
@@ -229,6 +229,7 @@ A impressão é otimizada para papel térmico de 80mm com:
 ## 👨‍💻 Autores
 
 - **Alcindo Rebouças** - Desenvolvedor - [GitHub](https://github.com/AlcindoReboucas)
+- **Sara Rebeka** - Desenvolvedora - [GitHub](https://github.com/SaraRebeka)
 
 ---
 
