@@ -1,0 +1,310 @@
+@page {
+  size: 80mm auto;
+  margin: 0;
+  padding: 0;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  width: 80mm;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 5px 4px 10px;
+  background: #fff;
+  color: #000;
+  font-family: "Courier New", Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.nota {
+  max-width: 80mm;
+  margin: 0 auto;
+}
+
+.receipt-header {
+  margin-bottom: 4px;
+  padding: 4px 0 6px;
+  border-bottom: 1px dashed #000;
+  text-align: center;
+}
+
+.nome-restaurante {
+  font-size: 16px;
+  font-weight: bold;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+
+.endereco {
+  margin-top: 2px;
+  color: #444;
+  font-size: 9px;
+}
+
+.telefone {
+  color: #444;
+  font-size: 9px;
+}
+
+.cnpj {
+  margin-top: 1px;
+  color: #666;
+  font-size: 8px;
+}
+
+.divisoria {
+  margin: 3px 0;
+  border-top: 1px dotted #999;
+}
+
+.nao-fiscal {
+  color: #666;
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+
+.info-nota {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 3px;
+  padding: 2px 0;
+  border-bottom: 1px dotted #ccc;
+  font-size: 10px;
+}
+
+.info-nota .label,
+.linha-total .label {
+  color: #666;
+}
+
+.info-nota .valor,
+.linha-total .valor {
+  font-weight: bold;
+}
+
+.itens-header {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 3px;
+  padding: 3px 0;
+  border-bottom: 1px solid #000;
+  font-size: 10px;
+  font-weight: bold;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.itens-header span:first-child,
+.item-linha .item-nome {
+  flex: 1;
+  text-align: left;
+}
+
+.itens-header span:nth-child(2),
+.item-linha .item-qtd {
+  width: 30px;
+  text-align: center;
+}
+
+.itens-header span:last-child,
+.item-linha .item-preco {
+  width: 45px;
+  text-align: right;
+}
+
+.item-linha {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 0;
+  border-bottom: 1px dotted #eee;
+  font-size: 10px;
+}
+
+.item-linha .item-nome {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item-linha .item-qtd,
+.item-linha .item-preco {
+  font-weight: bold;
+}
+
+.totais {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed #000;
+}
+
+.linha-total {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 0;
+  font-size: 11px;
+}
+
+.linha-total.total-geral {
+  margin-top: 3px;
+  padding-top: 4px;
+  border-top: 2px solid #000;
+  font-size: 15px;
+  font-weight: bold;
+}
+
+.linha-total.total-geral .valor {
+  color: #000;
+  font-size: 16px;
+}
+
+.pagamento {
+  margin-top: 4px;
+  padding: 4px 0;
+  border-top: 1px dashed #000;
+  border-bottom: 1px dashed #000;
+  font-size: 10px;
+}
+
+.pagamento .linha-pag {
+  display: flex;
+  justify-content: space-between;
+  padding: 1px 0;
+}
+
+.pagamento .linha-pag.cabecalho-pagamento {
+  margin-bottom: 2px;
+  padding-bottom: 2px;
+  border-bottom: 1px dotted #ccc;
+  font-weight: bold;
+}
+
+.pagamento .linha-pag.dinheiro {
+  font-weight: bold;
+}
+
+.pagamento .linha-pag.troco {
+  margin-top: 2px;
+  padding-top: 2px;
+  border-top: 1px dotted #ccc;
+  color: #888;
+  font-size: 9px;
+}
+
+.footer {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed #000;
+  color: #555;
+  font-size: 9px;
+  text-align: center;
+}
+
+.footer .agradecimento {
+  margin-bottom: 2px;
+  color: #000;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.footer .obs {
+  margin-top: 2px;
+  color: #888;
+  font-size: 8px;
+}
+
+.footer .receipt-timestamp {
+  margin-top: 2px;
+  color: #aaa;
+  font-size: 8px;
+}
+
+.codigo-barras {
+  margin: 4px 0;
+  color: #333;
+  font-family: "Courier New", monospace;
+  font-size: 18px;
+  letter-spacing: 3px;
+  text-align: center;
+}
+
+.codigo-barras .numero {
+  display: block;
+  margin-top: -3px;
+  font-size: 10px;
+  letter-spacing: 2px;
+}
+
+.corte {
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 2px dashed #ccc;
+  color: #aaa;
+  font-size: 8px;
+  letter-spacing: 2px;
+  text-align: center;
+}
+
+.no-print {
+  display: block;
+  margin-top: 10px;
+  padding: 15px 0;
+  border-top: 1px solid #ddd;
+  text-align: center;
+}
+
+.receipt-button {
+  margin: 5px;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.receipt-button-print {
+  padding: 12px 40px;
+  background: #00b894;
+  font-size: 16px;
+}
+
+.receipt-button-close {
+  padding: 10px 30px;
+  background: #e74c3c;
+  font-size: 14px;
+}
+
+@media print {
+  body {
+    width: 80mm;
+    margin: 0;
+    padding: 3px 2px;
+    background: #fff;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .item-linha,
+  .receipt-header,
+  .footer,
+  .totais,
+  .pagamento {
+    break-inside: avoid;
+  }
+}
+
+@media print and (max-width: 80mm) {
+  body {
+    width: 100%;
+    padding: 2px;
+  }
+}

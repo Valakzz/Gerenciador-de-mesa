@@ -29,20 +29,20 @@ function message(text, type = '') {
 async function api(url, options = {}) {
   const response = await window.apiFetch(url, options);
   if (response.status === 401) {
-    sessionStorage.removeItem('restaurantAccessToken');
-    const error = new Error('Token inválido ou expirado. Informe o token configurado para o caixa.');
+    window.clearRestaurantAccessToken();
+    const error = new Error('Token inválido ou expirado. Informe o ADMIN_TOKEN configurado para o caixa.');
     error.status = 401;
     throw error;
   }
   if (response.status === 403) {
-    const error = new Error('Seu perfil não tem permissão para operar o caixa.');
+    const error = new Error('O caixa exige o perfil administrador.');
     error.status = 403;
     throw error;
   }
   return response;
 }
 
-async function loadAccounts() {
+async function loadAccounts(refreshSelectedDetail = true) {
   try {
     const response = await api(`${API_BASE_URL}/caixa/contas`);
     if (!response.ok) throw new Error(`Falha ao consultar contas (${response.status})`);
@@ -58,13 +58,52 @@ async function loadAccounts() {
         state.detail = null;
         byId('detailPanel').innerHTML = '<div class="empty">A conta foi fechada ou não possui itens ativos.</div>';
       }
-    } else if (state.selectedId && !state.pendingClose) {
+    } else if (refreshSelectedDetail && state.selectedId && !state.pendingClose) {
       await loadDetail(state.selectedId);
     }
   } catch (error) {
     byId('accounts').innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
     byId('connection').textContent = 'Sem conexão';
     message(error.message, 'error');
+  }
+}
+
+async function loadCashReport() {
+  try {
+    const response = await api(`${API_BASE_URL}/caixa/relatorio`);
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || `Falha ao consultar relatório (${response.status})`);
+    }
+    const report = await response.json();
+    byId('cashReceived').textContent = money(report.total_dinheiro);
+    const host = byId('closedAccounts');
+    if (!report.fechamentos.length) {
+      host.innerHTML = '<div class="empty">Nenhuma conta fechada ainda.</div>';
+    } else {
+      host.innerHTML = report.fechamentos.map((account) => {
+        const payments = (account.pagamentos || []).map((payment) =>
+          `${escapeHtml(PAYMENT_LABELS[payment.forma_pagamento] || payment.forma_pagamento)} ${money(payment.valor)}`
+        ).join(' · ');
+        const garcons = (account.garcons || []).filter(Boolean).join(', ') || 'Não informado';
+        return `
+          <article class="closed-account">
+            <div class="closed-account-heading">
+              <strong>Mesa ${escapeHtml(account.mesa_numero)} · Fechamento #${escapeHtml(account.id)}</strong>
+              <span>${escapeHtml(new Date(account.criado_em).toLocaleString('pt-BR'))}</span>
+            </div>
+            <div class="closed-account-meta">Garçom: ${escapeHtml(garcons)}</div>
+            <div class="closed-account-meta">Subtotal ${money(account.subtotal)} · Desconto ${money(account.desconto)}</div>
+            <div class="closed-account-meta">Pagamentos: ${payments || 'Sem pagamentos'}</div>
+            <strong class="closed-account-total">Total ${money(account.total)}</strong>
+          </article>
+        `;
+      }).join('');
+    }
+    byId('reportUpdated').textContent = `Atualizado às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+  } catch (error) {
+    byId('closedAccounts').innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
+    byId('reportUpdated').textContent = 'Falha ao atualizar';
   }
 }
 
@@ -127,6 +166,7 @@ function renderDetail() {
         <div><strong>${escapeHtml(item.quantidade)} × ${escapeHtml(item.produto)}</strong>
           <div class="muted">Unitário: ${money(item.preco_unitario)}${item.observacao ? ` · ${escapeHtml(item.observacao)}` : ''}</div>
           <div class="muted">Andamento: ${escapeHtml(item.status)}</div>
+          ${item.garcom_nickname ? `<div class="muted">Garçom: ${escapeHtml(item.garcom_nickname)}</div>` : ''}
         </div>
         <strong>${money(item.subtotal)}</strong>
       </div>
@@ -230,7 +270,7 @@ async function performClose(submission) {
       message(`Conta fechada. ${paymentSummary}. Total: ${money(result.total)}${result.replayed ? ' (confirmação recuperada)' : ''}.`, 'success');
       byId('detailPanel').innerHTML = `<div class="notice success receipt">${escapeHtml(result.message)}<br>Total registrado: ${money(result.total)}<br>Histórico #${escapeHtml(result.historico.id)}</div>`;
     }
-    await loadAccounts();
+    await Promise.all([loadAccounts(), loadCashReport()]);
   } catch (error) {
     if (Number.isInteger(error.status) && error.status >= 400 && error.status < 500) {
       sessionStorage.removeItem(`pending-close:${submission.body.mesa_id}`);
@@ -270,6 +310,7 @@ byId('accounts').addEventListener('click', (event) => {
   const button = event.target.closest('[data-account-id]');
   if (button) loadDetail(button.dataset.accountId);
 });
-byId('refresh').addEventListener('click', loadAccounts);
+byId('refresh').addEventListener('click', () => Promise.all([loadAccounts(), loadCashReport()]));
 loadAccounts();
-setInterval(loadAccounts, 180000); // Atualiza a lista de contas a cada 180 segundos
+loadCashReport();
+setInterval(() => Promise.all([loadAccounts(false), loadCashReport()]), 10000);

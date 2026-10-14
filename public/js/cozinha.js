@@ -23,7 +23,7 @@ function setStatusBadge(text, isOffline = false) {
 
 function showAccessDenied() {
   const el = document.getElementById('accessDenied');
-  if (el) el.style.display = 'block';
+  if (el) el.classList.add('visible');
 }
 
 function getRoleHeader() {

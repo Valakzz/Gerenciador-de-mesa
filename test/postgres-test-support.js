@@ -1,10 +1,11 @@
-import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
+import assert             from "node:assert/strict";
+import { readFile }       from "node:fs/promises";
+import { fileURLToPath }  from "node:url";
+import path               from "node:path";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const schemaPath = path.join(projectRoot, "database", "schema.sql");
+const migrationPath = path.join(projectRoot, "database", "garcom-nickname-migration.sql");
 
 export function assertIsolatedTestDatabaseUrl() {
   const rawUrl = process.env.TEST_DATABASE_URL;
@@ -21,9 +22,9 @@ export async function createTestApp() {
   process.env.NODE_ENV = "test";
   process.env.GARCOM_TOKEN = "integration-garcom-token";
   process.env.COZINHA_TOKEN = "integration-cozinha-token";
-  process.env.CAIXA_TOKEN = "integration-caixa-token";
+  process.env.CAIXA_TOKEN = "legacy-caixa-token";
   process.env.ADMIN_TOKEN = "integration-admin-token";
-  process.env.GERENCIA_TOKEN = "integration-gerencia-token";
+  process.env.GERENCIA_TOKEN = "legacy-gerencia-token";
 
   const [{ database }, { server }] = await Promise.all([
     import("../src/config/database.js"),
@@ -31,11 +32,17 @@ export async function createTestApp() {
   ]);
   const schema = await readFile(schemaPath, "utf8");
   await database.query(schema);
+  const migration = await readFile(migrationPath, "utf8");
+  await database.query(migration);
 
   const suffix = `${Date.now()}_${process.pid}_${Math.floor(Math.random() * 100000)}`;
   const category = await database.query(
     "INSERT INTO categorias (nome, ordem) VALUES ($1, 1) RETURNING id",
     [`Integração ${suffix}`]
+  );
+  const beverageCategory = await database.query(
+    "INSERT INTO categorias (nome, ordem) VALUES ($1, 2) RETURNING id",
+    [`Refrigerantes integração ${suffix}`]
   );
   const product = await database.query(`
     INSERT INTO comidas (categoria_id, nome, preco, ativa)
@@ -44,7 +51,7 @@ export async function createTestApp() {
   const product2 = await database.query(`
     INSERT INTO comidas (categoria_id, nome, preco, ativa)
     VALUES ($1, $2, 5.75, TRUE) RETURNING id
-  `, [category.rows[0].id, `Bebida integração ${suffix}`]);
+  `, [beverageCategory.rows[0].id, `Bebida integração ${suffix}`]);
   const table = await database.query(
     "INSERT INTO mesas (numero) VALUES ($1) RETURNING id, numero, status",
     [1000000 + Math.floor(Math.random() * 1000000000)]

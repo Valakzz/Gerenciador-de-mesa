@@ -5,63 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#132238" />
   <title>Atendimento | Restaurante</title>
-  <style>
-    :root { color-scheme: light; --ink:#152238; --muted:#667085; --line:#e3e8ef; --bg:#f2f5f9; --paper:#fff; --brand:#155eef; --good:#067647; --warn:#b54708; --danger:#b42318; }
-    * { box-sizing:border-box; }
-    body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
-    button,input,select,textarea { font:inherit; }
-    button { min-height:44px; border:0; border-radius:12px; padding:10px 14px; font-weight:700; cursor:pointer; }
-    button:disabled { opacity:.55; cursor:wait; }
-    .shell { max-width:920px; margin:0 auto; padding:12px 12px calc(24px + env(safe-area-inset-bottom)); }
-    header { position:sticky; top:0; z-index:5; display:flex; justify-content:space-between; align-items:center; gap:10px; margin:-12px -12px 14px; padding:12px; background:var(--ink); color:white; }
-    header h1 { margin:0; font-size:1.2rem; }
-    header small { color:#cbd5e1; }
-    .view { display:none; }
-    .view.active { display:block; }
-    .section-title { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:18px 0 10px; }
-    .section-title h2 { margin:0; font-size:1.15rem; }
-    .mesas { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:10px; }
-    .mesa { text-align:left; background:var(--paper); border:1px solid var(--line); color:var(--ink); padding:14px; min-height:94px; }
-    .mesa strong,.mesa span { display:block; }
-    .mesa span { margin-top:4px; color:var(--muted); font-size:.85rem; }
-    .mesa.occupied { border-left:5px solid #f79009; }
-    .mesa.free { border-left:5px solid #12b76a; }
-    .card { background:var(--paper); border:1px solid var(--line); border-radius:16px; padding:14px; margin:10px 0; box-shadow:0 3px 12px #1522380b; }
-    .toolbar { display:flex; gap:8px; align-items:center; }
-    .primary { background:var(--brand); color:white; }
-    .secondary { background:#eaf0f8; color:var(--ink); }
-    .danger { background:#fef3f2; color:var(--danger); }
-    .products { display:grid; grid-template-columns:1fr; gap:9px; }
-    .product { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center; }
-    .product h3 { margin:0; font-size:1rem; }
-    .product p { margin:3px 0 0; color:var(--muted); font-size:.86rem; }
-    .price { color:var(--good); font-weight:700; white-space:nowrap; }
-    .form-grid { display:grid; grid-template-columns:1fr 100px; gap:8px; margin-top:10px; }
-    input,textarea,select { width:100%; border:1px solid #cfd8e3; border-radius:10px; padding:11px 12px; background:white; }
-    textarea { resize:vertical; min-height:48px; }
-    .cart-row,.order-row { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
-    .cart-row + .cart-row,.order-row + .order-row { border-top:1px solid var(--line); padding-top:12px; margin-top:12px; }
-    .subtle { color:var(--muted); font-size:.88rem; }
-    .status { display:inline-block; padding:4px 9px; border-radius:999px; background:#eaf0f8; font-size:.78rem; font-weight:700; }
-    .status.pendente { color:#92400e; background:#fef0c7; }
-    .status.em_preparo { color:#175cd3; background:#dbeafe; }
-    .status.pronto { color:#067647; background:#dcfae6; }
-    .notice { border-radius:12px; padding:12px; margin:10px 0; background:#eff8ff; color:#175cd3; }
-    .notice.error { background:#fef3f2; color:var(--danger); }
-    .notice.warning { background:#fffaeb; color:var(--warn); }
-    .sticky-send { position:sticky; bottom:8px; background:#fffffff2; backdrop-filter:blur(8px); border:1px solid var(--line); border-radius:14px; padding:10px; margin-top:12px; }
-    .sticky-send button { width:100%; }
-    .empty { text-align:center; padding:22px; color:var(--muted); }
-    @media (min-width:680px) { .products { grid-template-columns:repeat(2,minmax(0,1fr)); } .product { align-items:start; } }
-  </style>
+  <link rel="stylesheet" href="/css/garcom.css" />
 </head>
 <body>
   <div class="shell">
     <header>
-      <div><h1>Atendimento</h1><small id="connectionState">Conectando...</small></div>
-      <button id="backButton" class="secondary" type="button" hidden>Mesas</button>
+      <button id="logoutButton" class="secondary header-logout" type="button">Sair</button>
+      <div class="header-main">
+        <div><h1>Atendimento</h1><small id="connectionState">Conectando...</small></div>
+      </div>
+      <div class="header-actions">
+        <button id="backButton" class="secondary" type="button" hidden>Mesas</button>
+      </div>
     </header>
 
+    <input id="waiterNickname" type="hidden" />
     <div id="message" class="notice" role="status" hidden></div>
 
     <section id="tablesView" class="view active">
@@ -78,10 +36,12 @@
         <div id="products" class="products"></div>
       </section>
       <section id="cartSection" hidden>
-        <div class="section-title"><h2>Revisar pedido</h2><span id="cartCount" class="subtle"></span></div>
         <div id="cart" class="card"></div>
         <div id="retryBox" class="notice warning" hidden>Não foi possível confirmar o envio. O pedido pode já ter sido registrado. Tente novamente sem alterar o conteúdo; a chave idempotente impede duplicação.</div>
-        <div class="sticky-send"><button id="sendOrder" class="primary" type="button">Enviar pedido para a cozinha</button></div>
+        <div class="sticky-send">
+          <div class="section-title"><h2>Revisar pedido</h2><span id="cartCount" class="subtle"></span></div>
+          <button id="sendOrder" class="primary" type="button">Enviar pedido para a cozinha</button>
+        </div>
       </section>
     </section>
   </div>

@@ -16,11 +16,12 @@
     <header class="header">
     <div class="header-content">
         <div class="header-left">
-            <img src="/images/logo.png" alt="Logo Restaurante" class="logo" onerror="this.style.display='none'">
+            <img src="/images/logo.png" alt="Logo Restaurante" class="logo">
             <h1>Gerenciador de Mesas</h1>
         </div>
-        <div style="display:flex;gap:10px;">
-            <button class="btn-primary" onclick="adicionarMesa()">➕ Nova Mesa</button>
+        <div class="header-actions">
+            <button class="btn-voltar" type="button" onclick="carregarMesas()">🔄 Atualizar</button>
+            <button class="btn-primary" type="button" onclick="adicionarMesa()">➕ Nova Mesa</button>
         </div>
     </div>
 </header>
@@ -32,23 +33,14 @@
         <div class="conteudo-container" id="conteudoContainer">
             <!-- MESAS -->
             <div class="mesas-container" id="mesasContainer">
+                <div id="managerMessage" class="manager-message" role="status" hidden></div>
                 <div class="mesas-grid" id="mesas">
-                    <!-- Mesa 1 (inicial) -->
-                    <section class="mesa-card" onclick="abrirMesa(this)">
-                        <div class="mesa-header">
-                            <h2>Mesa 1</h2>
-                            <span class="mesa-status livre">● Livre</span>
-                        </div>
-                        <div class="mesa-info">
-                            <span>0 itens</span>
-                            <span>R$ 0,00</span>
-                        </div>
-                    </section>
+                    <div class="loading">Carregando mesas...</div>
                 </div>
             </div>
 
             <!-- CARDÁPIO COM CATEGORIAS (inicialmente oculto) -->
-            <div class="cardapio-container" id="cardapioContainer" style="display: none;">
+            <div class="cardapio-container" id="cardapioContainer" hidden>
                 <div class="cardapio-header">
                     <h2>📋 Cardápio</h2>
                     <button class="btn-voltar" onclick="fecharCardapio()">
@@ -81,6 +73,7 @@
     </div>
 
     <script src="/js/auth-client.js"></script>
+    <script src="/js/manager-cashier.js"></script>
     <script src="/js/script.js"></script>
 </body>
 </html>

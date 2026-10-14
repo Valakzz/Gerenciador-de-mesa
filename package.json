@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "node --test --test-concurrency=1 test/garcom-kitchen-flow.test.js test/cashier-flow.test.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
     "test:postgres": "node --test --test-concurrency=1 test/garcom-kitchen-flow.test.js test/cashier-flow.test.js"
   },
   "keywords": [],

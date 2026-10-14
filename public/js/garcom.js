@@ -1,4 +1,5 @@
 const API_BASE_URL = window.location.origin;
+const WAITER_NICKNAME_KEY = 'restaurantWaiterNickname';
 const state = {
   mesas: [],
   cardapio: [],
@@ -19,14 +20,19 @@ const STATUS_LABELS = {
   cancelado: 'Cancelado'
 };
 
-function element(id) { return document.getElementById(id); }
+// Retorna um elemento da tela pelo identificador.
+function element(id) {
+  return document.getElementById(id);
+}
 
+// Escapa texto antes de inseri-lo em trechos de HTML gerados pela tela.
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
 }
 
+// Exibe uma mensagem de retorno para o garçom.
 function showMessage(message, type = '') {
   const box = element('message');
   box.textContent = message;
@@ -34,16 +40,23 @@ function showMessage(message, type = '') {
   box.hidden = !message;
 }
 
+// Atualiza o estado de conexão mostrado no cabeçalho.
 function setConnection(message, offline = false) {
   const label = element('connectionState');
   label.textContent = message;
-  label.style.color = offline ? '#fdb022' : '#a6f4c5';
+  label.classList.toggle('offline', offline);
+  label.classList.toggle('online', !offline);
 }
 
+function getWaiterNickname() {
+  return element('waiterNickname').value.trim();
+}
+
+// Faz uma chamada à API e converte respostas de autenticação em erros claros.
 async function api(url, options = {}) {
   const response = await window.apiFetch(url, options);
   if (response.status === 401) {
-    sessionStorage.removeItem('restaurantAccessToken');
+    window.clearRestaurantAccessToken();
     const error = new Error('Sessão expirada ou token inválido. Reabra a tela e informe o token do garçom.');
     error.status = response.status;
     throw error;
@@ -56,6 +69,7 @@ async function api(url, options = {}) {
   return response;
 }
 
+// Busca as mesas disponíveis e atualiza a lista na tela.
 async function loadTables() {
   const container = element('tables');
   try {
@@ -70,6 +84,7 @@ async function loadTables() {
   }
 }
 
+// Renderiza as mesas e indica visualmente se estão ocupadas ou livres.
 function renderTables() {
   const container = element('tables');
   if (!state.mesas.length) {
@@ -84,6 +99,7 @@ function renderTables() {
   `).join('');
 }
 
+// Carrega produtos e categorias e prepara o filtro do cardápio.
 async function loadMenu() {
   const [foodsResponse, categoriesResponse] = await Promise.all([
     api(`${API_BASE_URL}/food`),
@@ -99,6 +115,7 @@ async function loadMenu() {
   renderMenu();
 }
 
+// Renderiza os produtos conforme a categoria selecionada.
 function renderMenu() {
   const category = element('categoryFilter').value;
   const products = category === 'all'
@@ -109,15 +126,26 @@ function renderMenu() {
       <div><h3>${escapeHtml(product.nome)}</h3><p>${escapeHtml(product.descricao || '')}</p><span class="price">R$ ${Number(product.preco).toFixed(2)}</span></div>
       <button class="primary" type="button" data-add-product="${Number(product.id)}">Adicionar</button>
       <div class="form-grid">
-        <textarea maxlength="500" data-note="${Number(product.id)}" placeholder="Observação do item" aria-label="Observação de ${escapeHtml(product.nome)}"></textarea>
-        <input type="number" min="1" step="1" value="1" data-quantity="${Number(product.id)}" aria-label="Quantidade de ${escapeHtml(product.nome)}" />
+        <textarea rows="2" maxlength="500" data-note="${Number(product.id)}" placeholder="Observação do item" aria-label="Observação de ${escapeHtml(product.nome)}"></textarea>
+        <div class="quantity-control">
+          <span>Quantidade</span>
+          <div class="quantity-stepper">
+            <button class="quantity-step" type="button" data-quantity-change="-1" aria-label="Diminuir quantidade de ${escapeHtml(product.nome)}">−</button>
+            <input type="number" min="1" step="1" value="1" inputmode="numeric" data-quantity="${Number(product.id)}" aria-label="Quantidade de ${escapeHtml(product.nome)}" />
+            <button class="quantity-step" type="button" data-quantity-change="1" aria-label="Aumentar quantidade de ${escapeHtml(product.nome)}">+</button>
+          </div>
+        </div>
       </div>
     </article>
   `).join('') : '<div class="empty">Nenhum produto nesta categoria.</div>';
 }
 
-function storageKey(mesaId) { return `pending-order:${mesaId}`; }
+// Gera a chave de sessão usada para preservar o envio pendente de cada mesa.
+function storageKey(mesaId) {
+  return `pending-order:${mesaId}`;
+}
 
+// Abre os detalhes da mesa e restaura um pedido que ainda aguarda confirmação.
 async function showTableView(mesa) {
   state.mesa = mesa;
   state.cart = [];
@@ -147,11 +175,13 @@ async function showTableView(mesa) {
   element('selectedTableTitle').textContent = `Mesa ${mesa.numero}`;
   element('menuSection').hidden = true;
   element('cartSection').hidden = state.cart.length === 0;
+  element('tableView').classList.toggle('has-cart-footer', state.cart.length > 0);
   element('retryBox').hidden = !state.pendingSubmission;
   if (state.cart.length) renderCart();
   refreshTableOrders();
 }
 
+// Atualiza os dados da mesa e os pedidos já registrados.
 async function refreshTableOrders() {
   if (!state.mesa) return;
   try {
@@ -171,6 +201,7 @@ async function refreshTableOrders() {
   }
 }
 
+// Exibe os pedidos da mesa com seus itens, observações e status.
 function renderOrders() {
   const container = element('currentOrders');
   if (!state.pedidos.length) {
@@ -185,38 +216,55 @@ function renderOrders() {
   `).join('');
 }
 
-function addToCart(productId) {
-  if (state.pendingSubmission) return showMessage('Reenvie ou confirme o pedido pendente antes de alterar os itens.', 'warning');
+// Valida e adiciona ao pedido a quantidade escolhida para o produto.
+function addToCart(productId, quantityValue, noteValue) {
+  if (state.pendingSubmission) {
+    showMessage('Reenvie ou confirme o pedido pendente antes de alterar os itens.', 'warning');
+    return false;
+  }
   const product = state.cardapio.find((entry) => Number(entry.id) === Number(productId));
-  const quantity = Number(element(`quantity-${productId}`)?.value || 1);
-  const note = element(`note-${productId}`)?.value.trim() || '';
-  if (!product || !Number.isInteger(quantity) || quantity < 1) return showMessage('Informe uma quantidade inteira maior que zero.', 'error');
-  if (note.length > 500) return showMessage('A observação pode ter no máximo 500 caracteres.', 'error');
+  const quantity = Number(quantityValue);
+  const note = noteValue.trim();
+  if (!product || !Number.isInteger(quantity) || quantity < 1) {
+    showMessage('Informe uma quantidade inteira maior que zero.', 'error');
+    return false;
+  }
+  if (note.length > 500) {
+    showMessage('A observação pode ter no máximo 500 caracteres.', 'error');
+    return false;
+  }
   state.cart.push({ comida_id: Number(product.id), nome: product.nome, quantidade: quantity, observacao: note });
   renderCart();
-  element('cartSection').hidden = false;
   showMessage(`${product.nome} adicionado à revisão.`);
+  return true;
 }
 
+// Atualiza o resumo do pedido e bloqueia alterações durante uma tentativa pendente.
 function renderCart() {
-  element('cartCount').textContent = `${state.cart.length} ${state.cart.length === 1 ? 'item' : 'itens'}`;
+  element('cartSection').hidden = state.cart.length === 0;
+  element('tableView').classList.toggle('has-cart-footer', state.cart.length > 0);
+  const totalQuantity = state.cart.reduce((total, line) => total + line.quantidade, 0);
+  element('cartCount').textContent = `${totalQuantity} ${totalQuantity === 1 ? 'item' : 'itens'}`;
   element('cart').innerHTML = state.cart.length ? state.cart.map((line, index) => `
     <div class="cart-row">
       <div><strong>${escapeHtml(line.quantidade)} × ${escapeHtml(line.nome)}</strong><div class="subtle">${line.observacao ? escapeHtml(line.observacao) : 'Sem observações'}</div></div>
       <button class="danger" type="button" data-remove-line="${index}" aria-label="Remover ${escapeHtml(line.nome)}" ${state.pendingSubmission ? 'disabled' : ''}>Remover</button>
     </div>
   `).join('') : '<div class="empty">Adicione produtos para revisar o pedido.</div>';
-  document.querySelectorAll('[data-add-product]').forEach((button) => { button.disabled = Boolean(state.pendingSubmission); });
+  document.querySelectorAll('[data-add-product], [data-quantity-change], [data-quantity], [data-note]')
+    .forEach((control) => { control.disabled = Boolean(state.pendingSubmission); });
   element('sendOrder').textContent = state.pendingSubmission ? 'Reenviar pedido com segurança' : 'Enviar pedido para a cozinha';
   element('sendOrder').disabled = state.submitting || state.cart.length === 0;
 }
 
+// Cria e persiste os dados idempotentes para permitir uma tentativa segura de reenvio.
 function createSubmission() {
   if (!state.pendingSubmission) {
     state.pendingSubmission = {
       id: window.createRequestId(),
       body: {
         mesa_id: Number(state.mesa.id),
+        garcom_nickname: getWaiterNickname(),
         itens: state.cart.map(({ comida_id, quantidade, observacao }) => ({ comida_id, quantidade, observacao }))
       }
     };
@@ -225,8 +273,15 @@ function createSubmission() {
   return state.pendingSubmission;
 }
 
+// Envia o pedido para a API e preserva os dados quando o resultado é incerto.
 async function submitOrder() {
   if (state.submitting || !state.mesa || !state.cart.length) return;
+  const nickname = state.pendingSubmission?.body?.garcom_nickname || getWaiterNickname();
+  if (!nickname) {
+    showMessage('Informe seu apelido antes de enviar o pedido.', 'error');
+    element('waiterNickname').focus();
+    return;
+  }
   state.submitting = true;
   renderCart();
   const submission = createSubmission();
@@ -265,15 +320,18 @@ async function submitOrder() {
   }
 }
 
+// Fecha os detalhes da mesa e retorna à lista de mesas.
 function returnToTables() {
   state.mesa = null;
   element('tableView').classList.remove('active');
+  element('tableView').classList.remove('has-cart-footer');
   element('tablesView').classList.add('active');
   element('backButton').hidden = true;
   showMessage('');
   loadTables();
 }
 
+// Abre a mesa selecionada na lista.
 element('tables').addEventListener('click', (event) => {
   const button = event.target.closest('[data-table-id]');
   if (!button) return;
@@ -281,6 +339,7 @@ element('tables').addEventListener('click', (event) => {
   if (mesa) showTableView(mesa);
 });
 
+// Registra as ações da tela para atualizar mesas, cardápio e pedido.
 element('refreshTables').addEventListener('click', loadTables);
 element('backButton').addEventListener('click', returnToTables);
 element('showMenu').addEventListener('click', async () => {
@@ -289,13 +348,21 @@ element('showMenu').addEventListener('click', async () => {
 });
 element('categoryFilter').addEventListener('change', renderMenu);
 element('products').addEventListener('click', (event) => {
+  const card = event.target.closest('.product');
+  if (!card) return;
+  const quantity = card.querySelector('[data-quantity]');
+  const quantityButton = event.target.closest('[data-quantity-change]');
+  if (quantityButton) {
+    const currentQuantity = Number(quantity.value);
+    const safeQuantity = Number.isInteger(currentQuantity) && currentQuantity >= 1 ? currentQuantity : 1;
+    quantity.value = String(Math.max(1, safeQuantity + Number(quantityButton.dataset.quantityChange)));
+    return;
+  }
   const button = event.target.closest('[data-add-product]');
   if (!button) return;
   const id = Number(button.dataset.addProduct);
-  const card = button.closest('.product');
-  card.querySelector('[data-quantity]').id = `quantity-${id}`;
-  card.querySelector('[data-note]').id = `note-${id}`;
-  addToCart(id);
+  const note = card.querySelector('[data-note]');
+  if (addToCart(id, quantity.value, note.value)) quantity.value = '1';
 });
 element('cart').addEventListener('click', (event) => {
   const button = event.target.closest('[data-remove-line]');
@@ -305,7 +372,9 @@ element('cart').addEventListener('click', (event) => {
   renderCart();
 });
 element('sendOrder').addEventListener('click', submitOrder);
+element('waiterNickname').value = sessionStorage.getItem(WAITER_NICKNAME_KEY) || '';
 
+// Carrega as mesas ao abrir a página e atualiza os dados a cada cinco segundos.
 document.addEventListener('DOMContentLoaded', loadTables);
 setInterval(() => {
   if (state.mesa) refreshTableOrders();

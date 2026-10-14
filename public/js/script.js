@@ -6,49 +6,127 @@ let cardapioData = [];
 let categoriasData = [];
 let mesaAtualParaPedido = null;
 let filtroAtual = 'todos';
+let itensPedidoEmMontagem = [];
+let envioPedidoPendente = null;
+let rascunhoMesaId = null;
+
+function escaparHtml(valor) {
+    return String(valor ?? '').replace(/[&<>"']/g, caractere => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[caractere]);
+}
+
+function chaveRascunhoPedido(mesaId) {
+    return `manager-order-draft:${mesaId}`;
+}
+
+function chaveEnvioPendente(mesaId) {
+    return `manager-order-pending:${mesaId}`;
+}
+
+function carregarRascunhoPedido(mesaId) {
+    rascunhoMesaId = Number(mesaId);
+    itensPedidoEmMontagem = [];
+    envioPedidoPendente = null;
+    try {
+        const savedDraft = sessionStorage.getItem(chaveRascunhoPedido(rascunhoMesaId));
+        const savedSubmission = sessionStorage.getItem(chaveEnvioPendente(rascunhoMesaId));
+        if (savedDraft) itensPedidoEmMontagem = JSON.parse(savedDraft);
+        if (savedSubmission) envioPedidoPendente = JSON.parse(savedSubmission);
+        if (!Array.isArray(itensPedidoEmMontagem)) throw new Error('O rascunho do pedido não contém uma lista válida.');
+        if (envioPedidoPendente && (!envioPedidoPendente.key || !envioPedidoPendente.body?.itens?.length)) {
+            throw new Error('O pedido pendente não contém dados válidos para reenvio.');
+        }
+    } catch (error) {
+        sessionStorage.removeItem(chaveRascunhoPedido(rascunhoMesaId));
+        sessionStorage.removeItem(chaveEnvioPendente(rascunhoMesaId));
+        itensPedidoEmMontagem = [];
+        envioPedidoPendente = null;
+        console.error('Não foi possível restaurar o rascunho do pedido:', error);
+        alert('O rascunho salvo estava inválido e foi removido. Monte o pedido novamente.');
+    }
+}
+
+function salvarRascunhoPedido() {
+    if (rascunhoMesaId === null) return;
+    sessionStorage.setItem(chaveRascunhoPedido(rascunhoMesaId), JSON.stringify(itensPedidoEmMontagem));
+}
 
 // ===== INICIALIZAÇÃO =====
+let atualizacaoGerenciadorEmAndamento = false;
 document.addEventListener('DOMContentLoaded', () => {
     carregarMesas();
 });
 
+setInterval(async () => {
+    if (atualizacaoGerenciadorEmAndamento) return;
+    atualizacaoGerenciadorEmAndamento = true;
+    try {
+        await carregarMesas();
+    } finally {
+        atualizacaoGerenciadorEmAndamento = false;
+    }
+}, 5000);
+
 // ===== FUNÇÃO PARA CARREGAR MESAS DO BANCO =====
 async function carregarMesas() {
+    const container = document.getElementById('mesas');
+    const message = document.getElementById('managerMessage');
     try {
+        const selectedMesaId = mesaSelecionada ? Number(mesaSelecionada.dataset.id) : null;
+        const isMenuOpen = !document.getElementById('cardapioContainer').hidden;
+        const isCheckoutOpen = Boolean(document.querySelector('.manager-checkout'));
         const response = await apiFetch(`${API_BASE_URL}/mesas`);
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({}));
+            throw new Error(errorData.error || `Falha ao carregar mesas (${response.status})`);
+        }
         const mesas = await response.json();
-        const container = document.getElementById('mesas');
+        message.hidden = true;
+        message.textContent = '';
         container.innerHTML = '';
         if (mesas.length === 0) {
+            contadorMesas = 0;
             await adicionarMesa();
         } else {
             mesas.forEach(mesa => criarMesaHTML(mesa));
-            contadorMesas = mesas.length;
+            contadorMesas = Math.max(...mesas.map(mesa => Number(mesa.numero) || 0));
+            if (selectedMesaId !== null) {
+                mesaSelecionada = document.querySelector(`#mesas [data-id="${selectedMesaId}"]`);
+                if (isMenuOpen) mesaAtualParaPedido = mesaSelecionada;
+                if (mesaSelecionada && !isMenuOpen && !isCheckoutOpen) {
+                    await abrirMesa(mesaSelecionada);
+                }
+            }
         }
     } catch (error) {
         console.error('Erro ao carregar mesas:', error);
-        const container = document.getElementById('mesas');
-        container.innerHTML = '';
-        criarMesaHTML({ id: 1, numero: 1, status: 'livre' });
-        contadorMesas = 1;
+        message.textContent = `Não foi possível carregar as mesas: ${error.message}`;
+        message.hidden = false;
+        if (!container.querySelector('.mesa-card')) {
+            container.innerHTML = '<div class="empty">Verifique a conexão e o ADMIN_TOKEN e tente atualizar novamente.</div>';
+        }
     }
 }
 
 // ===== FUNÇÃO PARA ADICIONAR MESA (SALVA NO BANCO) =====
 async function adicionarMesa() {
-    contadorMesas++;
+    const numeroMesa = contadorMesas + 1;
     try {
         const response = await apiFetch(`${API_BASE_URL}/mesas`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ numero: contadorMesas })
+            body: JSON.stringify({ numero: numeroMesa })
         });
-        if (!response.ok) throw new Error('Erro ao criar mesa no banco');
-        const mesaSalva = await response.json();
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(result.error || `Não foi possível criar a mesa (${response.status})`);
+        }
+        const mesaSalva = result;
+        contadorMesas = Number(mesaSalva.numero);
         criarMesaHTML(mesaSalva);
     } catch (error) {
         alert('Erro ao criar mesa: ' + error.message);
-        criarMesaHTML({ id: Date.now(), numero: contadorMesas, status: 'livre' });
     }
 }
 
@@ -96,7 +174,8 @@ async function abrirMesa(section) {
                     nome: p.comida_nome || p.nome,
                     preco: parseFloat(p.preco_unitario),
                     quantidade: p.quantidade,
-                    observacao: p.observacao || ''
+                    observacao: p.observacao || '',
+                    status: p.status
                 }));
             } else {
                 section.pedidos = section.pedidos || [];
@@ -127,7 +206,7 @@ async function abrirMesa(section) {
                 </div>
                 <div class="pedido-direita">
                     <span class="pedido-preco">R$ ${(pedido.preco * pedido.quantidade).toFixed(2)}</span>
-                    <button class="btn-remover-item" onclick="removerItemDireto(${pedido.id})" title="Remover item">✕</button>
+                    ${pedido.status !== 'cancelado' ? `<button class="btn-remover-item" onclick="removerItemDireto(${pedido.pedido_id})" title="Remover item">✕</button>` : ''}
                 </div>
             </div>
         `).join('');
@@ -176,7 +255,6 @@ async function abrirMesa(section) {
         </div>
     `;
 
-    painel.style.display = 'block';
     atualizarStatusMesa(section);
 }
 
@@ -208,8 +286,11 @@ async function abrirCardapio() {
         return;
     }
     mesaAtualParaPedido = mesaSelecionada;
-    document.getElementById('mesasContainer').style.display = 'none';
-    document.getElementById('cardapioContainer').style.display = 'block';
+    const mesaId = Number(mesaAtualParaPedido.dataset.id);
+    if (rascunhoMesaId !== mesaId) carregarRascunhoPedido(mesaId);
+    document.getElementById('mesasContainer').hidden = true;
+    document.getElementById('cardapioContainer').hidden = false;
+    renderizarRascunhoPedido();
     if (cardapioData.length === 0 || categoriasData.length === 0) {
         await carregarCardapio();
     } else {
@@ -231,7 +312,7 @@ async function carregarCardapio() {
         renderizarFiltros();
         renderizarCardapio('todos');
     } catch (error) {
-        container.innerHTML = `<div class="loading" style="color:#e74c3c;">❌ ${error.message}</div>`;
+        container.innerHTML = `<div class="loading error">❌ ${error.message}</div>`;
     }
 }
 
@@ -239,7 +320,7 @@ function renderizarFiltros() {
     const container = document.getElementById('filtroCategorias');
     let html = `<button class="filtro-btn ativo" data-categoria="todos" onclick="filtrarCardapio('todos')">📋 Todos</button>`;
     categoriasData.forEach(cat => {
-        html += `<button class="filtro-btn" data-categoria="${cat.id}" onclick="filtrarCardapio(${cat.id})">${cat.icone || '📌'} ${cat.nome}</button>`;
+        html += `<button class="filtro-btn" data-categoria="${cat.id}" onclick="filtrarCardapio(${Number(cat.id)})">${escaparHtml(cat.icone || '📌')} ${escaparHtml(cat.nome)}</button>`;
     });
     container.innerHTML = html;
 }
@@ -260,7 +341,7 @@ function renderizarCardapio(categoriaId) {
         itensFiltrados = cardapioData.filter(item => item.categoria_id == categoriaId);
     }
     if (!itensFiltrados || itensFiltrados.length === 0) {
-        container.innerHTML = `<div class="sem-itens" style="grid-column: 1 / -1;">🍽️ Nenhum item disponível nesta categoria</div>`;
+        container.innerHTML = '<div class="sem-itens grid-wide">🍽️ Nenhum item disponível nesta categoria</div>';
         return;
     }
     if (categoriaId !== 'todos') {
@@ -271,145 +352,198 @@ function renderizarCardapio(categoriaId) {
     const categoriasComItens = categoriasData.filter(cat => cardapioData.some(item => item.categoria_id === cat.id));
     categoriasComItens.forEach(cat => {
         const itensDaCategoria = cardapioData.filter(item => item.categoria_id === cat.id);
-        html += `<div class="categoria-secao"><h3><span class="icone-cat">${cat.icone || '📌'}</span> ${cat.nome} <span style="font-size:14px;color:#888;font-weight:400;margin-left:auto;">${itensDaCategoria.length} itens</span></h3></div>`;
+        html += `<div class="categoria-secao"><h3><span class="icone-cat">${escaparHtml(cat.icone || '📌')}</span> ${escaparHtml(cat.nome)} <span class="categoria-count">${itensDaCategoria.length} itens</span></h3></div>`;
         html += itensDaCategoria.map(item => renderizarItem(item)).join('');
     });
     container.innerHTML = html;
 }
 
 function renderizarItem(item) {
-    const quantidadeAtual = mesaAtualParaPedido?.pedidos?.find(p => p.id === item.id)?.quantidade || 0;
+    const quantidadeAtual = itensPedidoEmMontagem
+        .filter(linha => Number(linha.comida_id) === Number(item.id))
+        .reduce((total, linha) => total + linha.quantidade, 0);
     return `
         <div class="cardapio-item">
             ${quantidadeAtual > 0 ? `<div class="item-badge">${quantidadeAtual}</div>` : ''}
-            <div class="item-nome">${item.nome}</div>
-            ${item.descricao ? `<div class="item-descricao">${item.descricao}</div>` : ''}
+            <div class="item-nome">${escaparHtml(item.nome)}</div>
+            ${item.descricao ? `<div class="item-descricao">${escaparHtml(item.descricao)}</div>` : ''}
             <div class="item-preco">R$ ${parseFloat(item.preco).toFixed(2)}</div>
-            <button class="btn-adicionar-item" onclick="adicionarItemMesa(${item.id}, this)">➕ Adicionar</button>
+            <button class="btn-adicionar-item" onclick="adicionarItemMesa(${Number(item.id)}, this)" ${envioPedidoPendente ? 'disabled' : ''}>➕ Adicionar</button>
         </div>
     `;
 }
 
-// ===== FUNÇÃO PARA ADICIONAR ITEM (SALVA E ATUALIZA STATUS) =====
-// ===== FUNÇÃO PARA ADICIONAR ITEM À MESA (AGRUPADO) =====
-async function adicionarItemMesa(id, botao) {
+// Guarda o produto no rascunho local; nenhum pedido é enviado antes da confirmação.
+function adicionarItemMesa(id, botao) {
     if (!mesaAtualParaPedido) {
         alert('Erro: Mesa não selecionada!');
         return;
     }
+    if (envioPedidoPendente) {
+        alert('Existe um envio pendente. Reenvie o mesmo pedido antes de alterá-lo.');
+        return;
+    }
 
-    const item = cardapioData.find(food => food.id === id);
+    const item = cardapioData.find(food => Number(food.id) === Number(id));
     if (!item) {
         alert('Item não encontrado!');
         return;
     }
-
-    // Verifica se o item já existe nos pedidos da mesa
-    const pedidoExistente = mesaAtualParaPedido.pedidos.find(p => p.id === item.id);
-
-    const mesaId = parseInt(mesaAtualParaPedido.dataset.id);
-    if (!mesaId || isNaN(mesaId)) {
+    const mesaId = Number(mesaAtualParaPedido.dataset.id);
+    if (!Number.isInteger(mesaId) || mesaId <= 0) {
         alert('Erro: Mesa não tem ID válido!');
         return;
     }
 
+    itensPedidoEmMontagem.push({
+        comida_id: Number(item.id),
+        nome: item.nome,
+        preco: Number(item.preco),
+        quantidade: 1,
+        observacao: ''
+    });
+    salvarRascunhoPedido();
+    renderizarRascunhoPedido();
+    renderizarCardapio(filtroAtual);
+    if (botao) {
+        botao.textContent = '✅ No pedido';
+        setTimeout(() => {
+            if (botao.isConnected) botao.textContent = '➕ Adicionar';
+        }, 800);
+    }
+}
+
+function renderizarRascunhoPedido() {
+    const painel = document.getElementById('painel');
+    if (!painel || !mesaAtualParaPedido) return;
+
+    const nomeMesa = `Mesa ${escaparHtml(mesaAtualParaPedido.dataset.numero || '')}`;
+    const total = itensPedidoEmMontagem.reduce((soma, item) => soma + item.preco * item.quantidade, 0);
+    const bloqueado = Boolean(envioPedidoPendente);
+    const linhas = itensPedidoEmMontagem.map((item, index) => `
+        <div class="rascunho-linha">
+            <div class="rascunho-linha-cabecalho">
+                <strong>${escaparHtml(item.nome)}</strong>
+                <button type="button" class="rascunho-remover" onclick="removerItemRascunho(${index})" aria-label="Remover ${escaparHtml(item.nome)}" ${bloqueado ? 'disabled' : ''}>×</button>
+            </div>
+            <label>Quantidade
+                <input type="number" min="1" step="1" inputmode="numeric" value="${item.quantidade}" onchange="atualizarItemRascunho(${index}, 'quantidade', this.value)" ${bloqueado ? 'disabled' : ''}>
+            </label>
+            <label>Observação
+                <textarea rows="2" maxlength="500" placeholder="Ex.: sem queijo" onchange="atualizarItemRascunho(${index}, 'observacao', this.value)" ${bloqueado ? 'disabled' : ''}>${escaparHtml(item.observacao)}</textarea>
+            </label>
+            <span class="rascunho-subtotal">R$ ${(item.preco * item.quantidade).toFixed(2)}</span>
+        </div>
+    `).join('');
+
+    painel.innerHTML = `
+        <section class="manager-order-draft" aria-labelledby="rascunho-titulo">
+            <h2 id="rascunho-titulo">Pedido em montagem</h2>
+            <p class="rascunho-mesa">${nomeMesa}</p>
+            ${envioPedidoPendente ? '<p class="rascunho-aviso">Envio sem confirmação. Reenvie para confirmar sem duplicar o pedido.</p>' : ''}
+            ${linhas || '<p class="rascunho-vazio">Selecione os produtos no cardápio para montar o pedido.</p>'}
+            <div class="rascunho-total"><strong>Total:</strong><strong>R$ ${total.toFixed(2)}</strong></div>
+            <button type="button" class="rascunho-enviar" onclick="enviarPedidoMontado()" ${!itensPedidoEmMontagem.length ? 'disabled' : ''}>
+                ${envioPedidoPendente ? '🔄 Reenviar pedido' : '📨 Enviar pedido completo'}
+            </button>
+        </section>
+    `;
+}
+
+function atualizarItemRascunho(index, campo, valor) {
+    if (envioPedidoPendente || !itensPedidoEmMontagem[index]) return;
+    if (campo === 'quantidade') {
+        const quantidade = Number.parseInt(valor, 10);
+        if (!Number.isSafeInteger(quantidade) || quantidade < 1) {
+            alert('Informe uma quantidade inteira maior que zero.');
+            renderizarRascunhoPedido();
+            return;
+        }
+        itensPedidoEmMontagem[index].quantidade = quantidade;
+    } else if (campo === 'observacao') {
+        itensPedidoEmMontagem[index].observacao = String(valor).trim();
+    }
+    salvarRascunhoPedido();
+    renderizarRascunhoPedido();
+    renderizarCardapio(filtroAtual);
+}
+
+function removerItemRascunho(index) {
+    if (envioPedidoPendente || !itensPedidoEmMontagem[index]) return;
+    itensPedidoEmMontagem.splice(index, 1);
+    salvarRascunhoPedido();
+    renderizarRascunhoPedido();
+    renderizarCardapio(filtroAtual);
+}
+
+// Envia todas as linhas juntas e reaproveita a mesma chave se a resposta se perder.
+async function enviarPedidoMontado() {
+    if (!mesaAtualParaPedido || !itensPedidoEmMontagem.length) return;
+    const mesaId = Number(mesaAtualParaPedido.dataset.id);
+    if (!Number.isInteger(mesaId) || mesaId <= 0) {
+        alert('Erro: Mesa não tem ID válido!');
+        return;
+    }
+
+    if (!envioPedidoPendente) {
+        if (itensPedidoEmMontagem.length > 50) {
+            alert('O pedido pode conter no máximo 50 itens.');
+            return;
+        }
+        envioPedidoPendente = {
+            key: window.createRequestId(),
+            body: {
+                mesa_id: mesaId,
+                itens: itensPedidoEmMontagem.map(({ comida_id, quantidade, observacao }) => ({
+                    comida_id,
+                    quantidade,
+                    observacao
+                }))
+            }
+        };
+        sessionStorage.setItem(chaveEnvioPendente(mesaId), JSON.stringify(envioPedidoPendente));
+    }
+
+    const botao = document.querySelector('.rascunho-enviar');
+    if (botao) {
+        botao.disabled = true;
+        botao.textContent = 'Enviando...';
+    }
     try {
-        let response;
-        let data;
-
-        if (pedidoExistente && pedidoExistente.pedido_id) {
-            // ===== ITEM JÁ EXISTE: ATUALIZA A QUANTIDADE =====
-            const novaQuantidade = pedidoExistente.quantidade + 1;
-            
-            response = await apiFetch(`${API_BASE_URL}/pedidos/${pedidoExistente.pedido_id}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ 
-                    quantidade: novaQuantidade 
-                })
-            });
-
-            if (!response.ok) {
-                const errData = await response.json();
-                throw new Error(errData.error || 'Erro ao atualizar pedido');
-            }
-
-            data = await response.json();
-            console.log('Pedido atualizado:', data);
-
-            // Atualiza localmente
-            pedidoExistente.quantidade = novaQuantidade;
-
-        } else {
-            // ===== ITEM NOVO: CRIA UM NOVO PEDIDO =====
-            response = await apiFetch(`${API_BASE_URL}/pedidos`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    mesa_id: mesaId,
-                    comida_id: item.id,
-                    quantidade: 1,
-                    preco_unitario: parseFloat(item.preco),
-                    observacao: ''
-                })
-            });
-
-            if (!response.ok) {
-                const errData = await response.json();
-                throw new Error(errData.error || 'Erro ao salvar pedido');
-            }
-
-            data = await response.json();
-            console.log('Pedido salvo:', data);
-
-            // Adiciona localmente
-            mesaAtualParaPedido.pedidos.push({ 
-                ...item, 
-                quantidade: 1,
-                pedido_id: data.id
-            });
-        }
-
-        // ATUALIZA STATUS DA MESA PARA OCUPADA
-        await apiFetch(`${API_BASE_URL}/mesas/${mesaId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: 'ocupada' })
+        const response = await apiFetch(`${API_BASE_URL}/pedidos`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Idempotency-Key': envioPedidoPendente.key },
+            body: JSON.stringify(envioPedidoPendente.body)
         });
-
-        // Efeito visual no botão
-        if (botao) {
-            const textoOriginal = botao.textContent;
-            botao.textContent = '✅ Adicionado!';
-            botao.classList.add('adicionado');
-            setTimeout(() => {
-                botao.textContent = textoOriginal;
-                botao.classList.remove('adicionado');
-            }, 800);
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            if (response.status >= 400 && response.status < 500) {
+                sessionStorage.removeItem(chaveEnvioPendente(mesaId));
+                envioPedidoPendente = null;
+            }
+            throw new Error(data.error || `Erro ao enviar pedido (${response.status})`);
         }
 
-        renderizarCardapio(filtroAtual);
-        abrirMesa(mesaAtualParaPedido);
-
+        await response.json();
+        sessionStorage.removeItem(chaveEnvioPendente(mesaId));
+        sessionStorage.removeItem(chaveRascunhoPedido(mesaId));
+        itensPedidoEmMontagem = [];
+        envioPedidoPendente = null;
+        rascunhoMesaId = null;
+        fecharCardapio();
+        await carregarMesas();
+        alert('Pedido enviado com sucesso!');
     } catch (error) {
-        console.error('Erro ao adicionar pedido:', error);
-        alert('Erro ao adicionar pedido: ' + error.message);
-        
-        // Fallback: salva apenas localmente
-        if (pedidoExistente) {
-            pedidoExistente.quantidade++;
-        } else {
-            mesaAtualParaPedido.pedidos.push({ ...item, quantidade: 1 });
-        }
-        renderizarCardapio(filtroAtual);
-        abrirMesa(mesaAtualParaPedido);
+        console.error('Erro ao enviar pedido montado:', error);
+        renderizarRascunhoPedido();
+        alert(`Erro ao enviar pedido: ${error.message}`);
     }
 }
 
 // ===== FECHAR CARDÁPIO =====
 function fecharCardapio() {
-    document.getElementById('cardapioContainer').style.display = 'none';
-    document.getElementById('mesasContainer').style.display = 'block';
+    document.getElementById('cardapioContainer').hidden = true;
+    document.getElementById('mesasContainer').hidden = false;
     mesaAtualParaPedido = null;
 }
 
@@ -418,105 +552,53 @@ function fecharCardapio() {
 async function removerItemDireto(id) {
     if (!mesaSelecionada) return;
 
-    const index = mesaSelecionada.pedidos.findIndex(p => p.id === id);
+    const index = mesaSelecionada.pedidos.findIndex(p => Number(p.pedido_id) === Number(id));
     if (index === -1) return;
 
     const pedido = mesaSelecionada.pedidos[index];
     const novaQuantidade = pedido.quantidade - 1;
 
     try {
-        if (pedido.pedido_id) {
-            if (novaQuantidade > 0) {
-                // Atualiza quantidade
-                const response = await apiFetch(`${API_BASE_URL}/pedidos/${pedido.pedido_id}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ quantidade: novaQuantidade })
-                });
-                
-                if (!response.ok) throw new Error('Erro ao atualizar pedido');
-                pedido.quantidade = novaQuantidade;
-            } else {
-                // Deleta o pedido
-                const response = await apiFetch(`${API_BASE_URL}/pedidos/${pedido.pedido_id}`, {
-                    method: 'DELETE'
-                });
-                
-                if (!response.ok) throw new Error('Erro ao remover pedido');
-                mesaSelecionada.pedidos.splice(index, 1);
+        if (novaQuantidade > 0 && pedido.status === 'pendente') {
+            const response = await apiFetch(`${API_BASE_URL}/pedidos/${pedido.pedido_id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ quantidade: novaQuantidade })
+            });
+            if (!response.ok) {
+                const data = await response.json().catch(() => ({}));
+                throw new Error(data.error || `Erro ao atualizar pedido (${response.status})`);
             }
+            pedido.quantidade = novaQuantidade;
         } else {
-            // Fallback local
-            if (novaQuantidade > 0) {
-                pedido.quantidade = novaQuantidade;
-            } else {
-                mesaSelecionada.pedidos.splice(index, 1);
+            const response = await apiFetch(`${API_BASE_URL}/pedidos/${pedido.pedido_id}`, {
+                method: 'DELETE'
+            });
+            if (!response.ok) {
+                const data = await response.json().catch(() => ({}));
+                throw new Error(data.error || `Erro ao remover pedido (${response.status})`);
             }
-        }
-
-        // Se não tiver mais pedidos, volta para livre
-        if (mesaSelecionada.pedidos.length === 0) {
-            const mesaId = parseInt(mesaSelecionada.dataset.id);
-            if (mesaId && !isNaN(mesaId)) {
-                await apiFetch(`${API_BASE_URL}/mesas/${mesaId}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: 'livre' })
-                });
-            }
+            mesaSelecionada.pedidos.splice(index, 1);
         }
 
         abrirMesa(mesaSelecionada);
 
     } catch (error) {
         alert('Erro ao remover pedido: ' + error.message);
-        // Fallback local
-        if (novaQuantidade > 0) {
-            pedido.quantidade = novaQuantidade;
-        } else {
-            mesaSelecionada.pedidos.splice(index, 1);
-        }
-        abrirMesa(mesaSelecionada);
     }
 }
 
-// ===== FECHAR CONTA (SALVA HISTÓRICO E ZERA MESA) =====
+// Abre o fechamento da conta embutido no painel da mesa.
 async function fecharConta() {
     if (!mesaSelecionada) return;
-    if (mesaSelecionada.pedidos && mesaSelecionada.pedidos.length > 0) {
-        if (!confirm(`Tem certeza que deseja fechar a conta da ${mesaSelecionada.querySelector('h2').textContent}?`)) {
-            return;
-        }
-    }
-    const mesaId = parseInt(mesaSelecionada.dataset.id);
-    if (!mesaId || isNaN(mesaId)) {
-        alert('Erro: Mesa não tem ID válido!');
-        return;
-    }
-
-    try {
-        const response = await apiFetch(`${API_BASE_URL}/pedidos/fechar`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                mesa_id: mesaId,
-                forma_pagamento: 'dinheiro',
-                desconto: 0
-            })
-        });
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.error || 'Erro ao fechar conta');
-        }
-        console.log('Conta fechada:', data);
-        mesaSelecionada.remove();
-        fecharPainel();
-        alert(`Conta fechada com sucesso! Total: R$ ${data.total.toFixed(2)}`);
-    } catch (error) {
-        console.error('Erro ao fechar conta:', error);
-        alert('Erro ao fechar conta: ' + error.message);
-    }
+    await window.abrirCaixaMesa(Number(mesaSelecionada.dataset.id));
 }
+
+window.atualizarMesaAposFechamento = async function (mesaId) {
+    await carregarMesas();
+    const mesaAtualizada = document.querySelector(`#mesas [data-id="${Number(mesaId)}"]`);
+    if (mesaAtualizada) await abrirMesa(mesaAtualizada);
+};
 
 // ===== FECHAR PAINEL =====
 function fecharPainel() {
@@ -570,71 +652,17 @@ function imprimirConta() {
             <meta charset="UTF-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
             <title>NOTA FISCAL - ${mesaNome}</title>
-            <style>
-                @page { size: 80mm auto; margin: 0; padding: 0; }
-                * { margin: 0; padding: 0; box-sizing: border-box; }
-                body {
-                    width: 80mm;
-                    min-height: 100vh;
-                    margin: 0 auto;
-                    padding: 5px 4px 10px 4px;
-                    font-family: 'Courier New', 'Consolas', monospace;
-                    font-size: 11px;
-                    background: #fff;
-                    color: #000;
-                    line-height: 1.4;
-                }
-                .nota { max-width: 80mm; margin: 0 auto; padding: 0; }
-                .header { text-align: center; padding: 4px 0 6px 0; border-bottom: 1px dashed #000; margin-bottom: 4px; }
-                .header .nome-restaurante { font-size: 16px; font-weight: bold; letter-spacing: 3px; text-transform: uppercase; }
-                .header .endereco { font-size: 9px; color: #444; margin-top: 2px; }
-                .header .telefone { font-size: 9px; color: #444; }
-                .header .cnpj { font-size: 8px; color: #666; margin-top: 1px; }
-                .header .divisoria { border-top: 1px dotted #999; margin: 3px 0; }
-                .info-nota { display: flex; justify-content: space-between; font-size: 10px; padding: 2px 0; border-bottom: 1px dotted #ccc; margin-bottom: 3px; }
-                .info-nota .label { color: #666; }
-                .info-nota .valor { font-weight: bold; }
-                .itens-header { display: flex; justify-content: space-between; font-weight: bold; font-size: 10px; padding: 3px 0; border-bottom: 1px solid #000; margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.5px; }
-                .itens-header span:first-child { flex: 1; text-align: left; }
-                .itens-header span:nth-child(2) { width: 30px; text-align: center; }
-                .itens-header span:last-child { width: 45px; text-align: right; }
-                .item-linha { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px dotted #eee; font-size: 10px; }
-                .item-linha .item-nome { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-                .item-linha .item-qtd { width: 30px; text-align: center; font-weight: bold; }
-                .item-linha .item-preco { width: 45px; text-align: right; font-weight: bold; }
-                .totais { margin-top: 4px; padding-top: 4px; border-top: 1px dashed #000; }
-                .linha-total { display: flex; justify-content: space-between; padding: 2px 0; font-size: 11px; }
-                .linha-total.total-geral { font-size: 15px; font-weight: bold; border-top: 2px solid #000; padding-top: 4px; margin-top: 3px; }
-                .linha-total .label { color: #444; }
-                .linha-total .valor { font-weight: bold; }
-                .linha-total.total-geral .valor { font-size: 16px; color: #000; }
-                .pagamento { margin-top: 4px; padding: 4px 0; border-top: 1px dashed #000; border-bottom: 1px dashed #000; font-size: 10px; }
-                .pagamento .linha-pag { display: flex; justify-content: space-between; padding: 1px 0; }
-                .footer { text-align: center; padding-top: 4px; margin-top: 4px; border-top: 1px dashed #000; font-size: 9px; color: #555; }
-                .footer .agradecimento { font-size: 11px; font-weight: bold; color: #000; margin-bottom: 2px; }
-                .footer .obs { font-size: 8px; color: #888; margin-top: 2px; }
-                .codigo-barras { text-align: center; font-size: 18px; letter-spacing: 3px; font-family: 'Courier New', monospace; margin: 4px 0; color: #333; }
-                .codigo-barras .numero { font-size: 10px; letter-spacing: 2px; display: block; margin-top: -3px; }
-                .corte { text-align: center; font-size: 8px; color: #aaa; margin-top: 6px; padding-top: 4px; border-top: 2px dashed #ccc; letter-spacing: 2px; }
-                .no-print { display: block !important; text-align: center; padding: 15px 0; margin-top: 10px; border-top: 1px solid #ddd; }
-                @media print {
-                    body { width: 80mm; margin: 0; padding: 3px 2px; background: #fff; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-                    .no-print { display: none !important; }
-                    .item-linha { break-inside: avoid; }
-                    .header, .footer, .totais, .pagamento { break-inside: avoid; }
-                }
-                @media print and (max-width: 80mm) { body { width: 100%; padding: 2px; } }
-            </style>
+            <link rel="stylesheet" href="${API_BASE_URL}/css/recibo.css">
         </head>
         <body>
             <div class="nota" id="notaFiscal">
-                <div class="header">
+                <div class="receipt-header">
                     <div class="nome-restaurante">🏖️ RESTAURANTE PRAIA</div>
                     <div class="endereco">Av. Beira Mar, 123 - Centro</div>
                     <div class="telefone">Tel: (11) 99999-9999</div>
                     <div class="cnpj">CNPJ: 00.000.000/0001-00</div>
                     <div class="divisoria"></div>
-                    <div style="font-size:9px;color:#666;letter-spacing:1px;">CUPOM NÃO FISCAL</div>
+                    <div class="nao-fiscal">CUPOM NÃO FISCAL</div>
                 </div>
                 <div class="info-nota">
                     <span><span class="label">Mesa:</span> ${numeroMesa}</span>
@@ -669,15 +697,15 @@ function imprimirConta() {
                     </div>
                 </div>
                 <div class="pagamento">
-                    <div class="linha-pag" style="font-weight:bold;border-bottom:1px dotted #ccc;padding-bottom:2px;margin-bottom:2px;">
+                    <div class="linha-pag cabecalho-pagamento">
                         <span>Forma de Pagamento</span>
                         <span>Valor</span>
                     </div>
-                    <div class="linha-pag" style="font-weight:bold;">
+                    <div class="linha-pag dinheiro">
                         <span>Dinheiro</span>
                         <span>R$ ${total.toFixed(2)}</span>
                     </div>
-                    <div class="linha-pag" style="font-size:9px;color:#888;border-top:1px dotted #ccc;padding-top:2px;margin-top:2px;">
+                    <div class="linha-pag troco">
                         <span>Troco</span>
                         <span>R$ 0,00</span>
                     </div>
@@ -691,7 +719,7 @@ function imprimirConta() {
                     <div>Volte sempre!</div>
                     <div class="obs">* Produtos sujeitos a disponibilidade</div>
                     <div class="obs">** Cupom não fiscal</div>
-                    <div style="margin-top:2px;font-size:8px;color:#aaa;">
+                    <div class="receipt-timestamp">
                         ${dataFormatada} ${horaFormatada} - #${numeroComanda}
                     </div>
                 </div>
@@ -701,11 +729,11 @@ function imprimirConta() {
                 </div>
             </div>
             <div class="no-print">
-                <button onclick="window.print()" style="padding:12px 40px;background:#00b894;color:#fff;border:none;border-radius:8px;font-size:16px;font-weight:bold;cursor:pointer;margin:5px;">
+                <button class="receipt-button receipt-button-print" onclick="window.print()">
                     🖨️ IMPRIMIR
                 </button>
                 <br>
-                <button onclick="window.close()" style="padding:10px 30px;background:#e74c3c;color:#fff;border:none;border-radius:8px;font-size:14px;cursor:pointer;margin:5px;">
+                <button class="receipt-button receipt-button-close" onclick="window.close()">
                     Fechar
                 </button>
             </div>

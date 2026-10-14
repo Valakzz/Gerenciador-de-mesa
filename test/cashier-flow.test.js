@@ -14,6 +14,7 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
     headers: { "Idempotency-Key": idempotencyKey() },
     body: JSON.stringify({
       mesa_id: Number(app.mesa.id),
+      garcom_nickname: "Nina",
       itens: [
         { comida_id: app.comida, quantidade: 2, observacao: "Sem alho" },
         { comida_id: app.bebida, quantidade: 1, observacao: "" }
@@ -21,6 +22,8 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
     })
   });
   assert.equal(created.response.status, 201, JSON.stringify(created.body));
+  const reportBefore = await app.json("/caixa/relatorio", { role: "admin" });
+  assert.equal(reportBefore.response.status, 200);
 
   const closeBody = {
     mesa_id: Number(app.mesa.id),
@@ -32,7 +35,13 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
   };
   const kitchenItems = await app.json("/pedidos/ativos", { role: "cozinha" });
   assert.equal(kitchenItems.response.status, 200);
-  for (const item of kitchenItems.body.filter((entry) => Number(entry.mesa_id) === Number(app.mesa.id))) {
+  const tableKitchenItems = kitchenItems.body.filter((entry) => Number(entry.mesa_id) === Number(app.mesa.id));
+  assert.equal(tableKitchenItems.length, 1);
+  assert.equal(Number(tableKitchenItems[0].comida_id), app.comida);
+  const waiterItems = await app.json(`/pedidos/${app.mesa.id}`, { role: "garcom" });
+  assert.equal(waiterItems.response.status, 200);
+  assert.equal(waiterItems.body.find((item) => Number(item.comida_id) === app.bebida).status, "entregue");
+  for (const item of tableKitchenItems) {
     for (const status of ["em_preparo", "pronto", "entregue"]) {
       const updated = await app.json(`/pedidos/${item.id}`, {
         role: "cozinha",
@@ -44,7 +53,7 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
   }
   const key = idempotencyKey();
   const underpaid = await app.json("/pedidos/fechar", {
-    role: "caixa",
+    role: "admin",
     method: "POST",
     headers: { "Idempotency-Key": idempotencyKey() },
     body: JSON.stringify({ ...closeBody, pagamentos: [{ forma_pagamento: "pix", valor: 42.74 }] })
@@ -53,7 +62,7 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
   assert.match(underpaid.body.error, /exatamente igual/);
 
   const close = await app.json("/pedidos/fechar", {
-    role: "caixa",
+    role: "admin",
     method: "POST",
     headers: { "Idempotency-Key": key },
     body: JSON.stringify(closeBody)
@@ -61,9 +70,17 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
   assert.equal(close.response.status, 201, JSON.stringify(close.body));
   assert.equal(close.body.total, 42.75);
   assert.equal(close.body.pagamentos.length, 2);
-
+  const report = await app.json("/caixa/relatorio", { role: "admin" });
+  assert.equal(report.response.status, 200);
+  assert.equal(
+    report.body.total_dinheiro,
+    Number(reportBefore.body.total_dinheiro) + 20
+  );
+  assert.ok(report.body.fechamentos.some((entry) =>
+    Number(entry.id) === Number(close.body.historico.id) && entry.garcons.includes("Nina")
+  ));
   const replay = await app.json("/pedidos/fechar", {
-    role: "caixa",
+    role: "admin",
     method: "POST",
     headers: { "Idempotency-Key": key },
     body: JSON.stringify(closeBody)
@@ -99,7 +116,11 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
     role: "garcom",
     method: "POST",
     headers: { "Idempotency-Key": idempotencyKey() },
-    body: JSON.stringify({ mesa_id: Number(app.mesaCancelamento.id), itens: [{ comida_id: app.comida, quantidade: 1 }] })
+    body: JSON.stringify({
+      mesa_id: Number(app.mesaCancelamento.id),
+      garcom_nickname: "Nina",
+      itens: [{ comida_id: app.comida, quantidade: 1 }]
+    })
   });
   assert.equal(canceledOrder.response.status, 201);
   const canceledItemId = canceledOrder.body.pedidos[0].id;

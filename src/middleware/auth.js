@@ -3,9 +3,7 @@ import { createHash, timingSafeEqual } from "crypto";
 const ROLE_ENV = [
     ["garcom", "GARCOM_TOKEN"],
     ["cozinha", "COZINHA_TOKEN"],
-    ["caixa", "CAIXA_TOKEN"],
-    ["admin", "ADMIN_TOKEN"],
-    ["gerencia", "GERENCIA_TOKEN"]
+    ["admin", "ADMIN_TOKEN"]
 ];
 
 function tokenDigest(value) {

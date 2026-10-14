@@ -12,6 +12,7 @@ import {
     fecharConta,
     listarContasAbertas,
     detalharConta,
+    listarRelatorioCaixa,
     listarPedidosAtivos,
     getCategorias,
     getFood,
@@ -19,25 +20,26 @@ import {
 } from "../controllers/restaurantController.js";
 
 const router = Router();
-const operationalRoles = ["garcom", "cozinha", "caixa", "admin", "gerencia"];
-const orderRoles = ["garcom", "cozinha", "admin", "gerencia"];
+const operationalRoles = ["garcom", "cozinha", "admin"];
+const orderRoles = ["garcom", "cozinha", "admin"];
 
 router.get("/food", authenticate, allowRoles(...operationalRoles), getFood);
 router.get("/food/:id", authenticate, allowRoles(...operationalRoles), getFoodById);
 router.get("/categorias", authenticate, allowRoles(...operationalRoles), getCategorias);
 
 router.get("/mesas", authenticate, allowRoles(...operationalRoles), listarMesas);
-router.post("/mesas", authenticate, allowRoles("admin", "gerencia"), criarMesa);
-router.put("/mesas/:id", authenticate, allowRoles("admin", "gerencia"), atualizarMesa);
-router.delete("/mesas/:id", authenticate, allowRoles("admin", "gerencia"), deletarMesa);
+router.post("/mesas", authenticate, allowRoles("admin"), criarMesa);
+router.put("/mesas/:id", authenticate, allowRoles("admin"), atualizarMesa);
+router.delete("/mesas/:id", authenticate, allowRoles("admin"), deletarMesa);
 
-router.post("/pedidos", authenticate, allowRoles("garcom"), criarPedido);
+router.post("/pedidos", authenticate, allowRoles("garcom", "admin"), criarPedido);
 router.get("/pedidos/ativos", authenticate, allowRoles(...orderRoles), listarPedidosAtivos);
 router.get("/pedidos/:mesaId", authenticate, allowRoles(...orderRoles), listarPedidos);
-router.put("/pedidos/:id", authenticate, allowRoles("garcom", "cozinha", "admin", "gerencia"), atualizarPedido);
-router.delete("/pedidos/:id", authenticate, allowRoles("garcom"), deletarPedido);
-router.get("/caixa/contas", authenticate, allowRoles("caixa", "admin", "gerencia"), listarContasAbertas);
-router.get("/caixa/contas/:mesaId", authenticate, allowRoles("caixa", "admin", "gerencia"), detalharConta);
-router.post("/pedidos/fechar", authenticate, allowRoles("caixa", "admin", "gerencia"), fecharConta);
+router.put("/pedidos/:id", authenticate, allowRoles("garcom", "cozinha", "admin"), atualizarPedido);
+router.delete("/pedidos/:id", authenticate, allowRoles("garcom", "admin"), deletarPedido);
+router.get("/caixa/contas", authenticate, allowRoles("admin"), listarContasAbertas);
+router.get("/caixa/contas/:mesaId", authenticate, allowRoles("admin"), detalharConta);
+router.get("/caixa/relatorio", authenticate, allowRoles("admin"), listarRelatorioCaixa);
+router.post("/pedidos/fechar", authenticate, allowRoles("admin"), fecharConta);
 
 export default router;

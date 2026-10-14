@@ -111,6 +111,8 @@ O projeto segue uma organização MVC em camadas: as rotas encaminham requisiç�
 
 ## 🔧 Como Executar o Projeto
 
+Veja [docs/tokens-e-permissoes.md](docs/tokens-e-permissoes.md) para a diferença entre tokens, permissões e a migration necessária para uma base existente.
+
 ### **1. Pré-requisitos**
 - Node.js instalado
 - PostgreSQL instalado e rodando
@@ -258,7 +260,7 @@ O backend e as interfaces foram adaptados para cabeçalhos de pedidos, itens sep
 
 A tela mobile do garçom está em `http://localhost:8080/garcom`. A cozinha pode ser acessada em `http://localhost:8080/cozinha`. Ambas consomem a mesma API e o mesmo PostgreSQL.
 
-Antes de usar, configure no `.env` tokens longos e diferentes para `GARCOM_TOKEN`, `COZINHA_TOKEN`, `CAIXA_TOKEN`, `ADMIN_TOKEN` e `GERENCIA_TOKEN`. A tela pede o token da função na primeira requisição e o mantém apenas na sessão da aba. O servidor valida o token bearer e determina o papel; valores de papel enviados pelo navegador não são aceitos como identidade. Não compartilhe tokens entre usuários como se fossem contas individuais: este mecanismo autentica por função, não identifica individualmente funcionários e não substitui uma futura gestão de usuários/sessões.
+Antes de usar, configure no `.env` apenas três tokens longos e diferentes: `GARCOM_TOKEN`, `COZINHA_TOKEN` e `ADMIN_TOKEN`. Garçom mantém as funções de atendimento e cozinha mantém as funções de preparo. O `ADMIN_TOKEN` atende caixa e gerência, incluindo administração de mesas, pedidos, fechamento e relatórios. Cada tela pede o token na primeira requisição e o mantém apenas na sessão da rota. O servidor valida o token bearer e determina o papel; valores de papel enviados pelo navegador não são aceitos como identidade. Não configure nem use `CAIXA_TOKEN` ou `GERENCIA_TOKEN`: essas funções agora pertencem ao administrador. Não compartilhe tokens entre usuários como se fossem contas individuais: este mecanismo autentica por função, não identifica individualmente funcionários e não substitui uma futura gestão de usuários/sessões.
 
 O esquema-base contém `pedidos_requisicoes` e `caixa_fechamentos`. Os scripts `database/pedidos-idempotencia.sql` e `database/caixa-fechamentos.sql` são DDL aditivo para uma base cuja compatibilidade tenha sido confirmada; eles não substituem o esquema-base. Não os aplique a uma base operacional sem inventário, backup e plano de migração aprovados.
 

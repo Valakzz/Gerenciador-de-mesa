@@ -1,10 +1,12 @@
-import { createHash } from "node:crypto";
-import { database } from "../config/database.js";
-import { FoodRepository } from "../models/foodRepository.js";
+import { createHash }           from "node:crypto";
+import { database }             from "../config/database.js";
+import { FoodRepository }       from "../models/foodRepository.js";
 
 const foodRepository = new FoodRepository(database);
 const PAYMENT_METHODS = new Set(["dinheiro", "cartao_debito", "cartao_credito", "pix"]);
 const VALID_ITEM_STATUSES = new Set(["pendente", "em_preparo", "pronto", "entregue", "cancelado"]);
+const BEVERAGE_CATEGORY_PATTERN = "(bebid|refriger|drink|suco|sumo|[áa]gua|cerveja|chopp|chope|vinho|destil|coquetel|caf[eé]|ch[aá]|milkshake|vitamin|n[aã]o alco[oó]l|limonad|energ[eé]tico|coca[- ]?cola)";
+const BEVERAGE_CATEGORY_REGEX = /bebid|refriger|drink|suco|sumo|agua|cerveja|chopp|chope|vinho|destil|coquetel|cafe|cha|milkshake|vitamin|nao alcool|limonad|energetico|coca[- ]?cola/;
 const ITEM_TRANSITIONS = {
     pendente: ["em_preparo", "cancelado"],
     em_preparo: ["pronto", "cancelado"],
@@ -48,6 +50,48 @@ function normalizeObservation(value) {
     return observation;
 }
 
+function normalizeWaiterNickname(value) {
+    if (typeof value !== "string") throw httpError("Informe o apelido do garçom", 400);
+    const nickname = value.trim();
+    if (!nickname) throw httpError("Informe o apelido do garçom", 400);
+    if (nickname.length > 80) throw httpError("O apelido do garçom não pode exceder 80 caracteres", 400);
+    return nickname;
+}
+
+function isBeverageCategory(categoryName, productName = "") {
+    const normalizedCategory = String(categoryName || "")
+        .normalize("NFD")
+        .replace(/\p{Diacritic}/gu, "")
+        .toLowerCase();
+    if (BEVERAGE_CATEGORY_REGEX.test(normalizedCategory)) return true;
+    if (normalizedCategory.includes("combo")) return false;
+    const normalizedProduct = String(productName || "")
+        .normalize("NFD")
+        .replace(/\p{Diacritic}/gu, "")
+        .toLowerCase();
+    return BEVERAGE_CATEGORY_REGEX.test(normalizedProduct);
+}
+
+async function markOpenBeveragesAsDelivered(queryable, mesaId) {
+    const mesaFilter = mesaId === undefined ? "" : "AND p.mesa_id = $2";
+    const values = mesaId === undefined ? [] : [mesaId];
+    await queryable.query(`
+        UPDATE pedido_itens pi
+        SET status_preparo = 'entregue'
+        FROM pedidos p, comidas c, categorias cat
+        WHERE pi.pedido_id = p.id
+          AND pi.comida_id = c.id
+          AND c.categoria_id = cat.id
+          AND p.status = 'aberto'
+          AND pi.status_preparo NOT IN ('entregue', 'cancelado')
+          AND (
+              cat.nome ~* $1
+              OR (COALESCE(cat.nome, '') !~* 'combo' AND pi.produto_nome_snapshot ~* $1)
+          )
+          ${mesaFilter}
+    `, [BEVERAGE_CATEGORY_PATTERN, ...values]);
+}
+
 function validateItemStatus(status) {
     const normalized = String(status || "").trim().toLowerCase();
     if (!VALID_ITEM_STATUSES.has(normalized)) throw httpError(`Status inválido: ${status}`, 400);
@@ -80,12 +124,12 @@ function rollback(client, transactionStarted, context) {
 async function setMesaStatusFromOpenOrders(client, mesaId) {
     const active = await client.query(`
         SELECT EXISTS (
-            SELECT 1
-            FROM pedidos p
-            JOIN pedido_itens pi ON pi.pedido_id = p.id
-            WHERE p.mesa_id = $1
-              AND p.status = 'aberto'
-              AND pi.status_preparo <> 'cancelado'
+        SELECT 1
+        FROM pedidos p
+        JOIN pedido_itens pi ON pi.pedido_id = p.id
+        WHERE p.mesa_id = $1
+        AND p.status = 'aberto'
+        AND pi.status_preparo <> 'cancelado'
         ) AS ocupada
     `, [mesaId]);
     const status = active.rows[0].ocupada ? "ocupada" : "livre";
@@ -99,28 +143,35 @@ async function getTableAndLock(client, mesaId) {
     return result.rows[0];
 }
 
-async function getItemViewRows(queryable, { mesaId, activeOnly = false } = {}) {
+async function getItemViewRows(queryable, { mesaId, activeOnly = false, kitchenOnly = false } = {}) {
+    if (kitchenOnly || activeOnly) await markOpenBeveragesAsDelivered(queryable, mesaId);
     const filters = [];
     const values = [];
     if (mesaId !== undefined) {
         values.push(mesaId);
         filters.push(`p.mesa_id = $${values.length}`);
     }
-    if (activeOnly) filters.push("p.status = 'aberto' AND pi.status_preparo <> 'cancelado'");
+    if (activeOnly || kitchenOnly) filters.push("p.status = 'aberto' AND pi.status_preparo <> 'cancelado'");
     const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
     const result = await queryable.query(`
         SELECT pi.id, pi.id AS pedido_id, p.id AS pedido_cabecalho_id,
-               p.mesa_id, m.numero AS mesa_numero, pi.comida_id,
-               pi.produto_nome_snapshot AS comida_nome, pi.quantidade,
-               pi.preco_unitario_snapshot AS preco_unitario, pi.observacao,
-               pi.status_preparo AS status, pi.criado_em, p.status AS pedido_status
+        p.mesa_id, m.numero AS mesa_numero, pi.comida_id,
+        pi.produto_nome_snapshot AS comida_nome, pi.quantidade,
+        pi.preco_unitario_snapshot AS preco_unitario, pi.observacao,
+        pi.status_preparo AS status, pi.criado_em, p.status AS pedido_status,
+        cat.nome AS categoria_nome
         FROM pedido_itens pi
         JOIN pedidos p ON p.id = pi.pedido_id
         JOIN mesas m ON m.id = p.mesa_id
+        LEFT JOIN comidas c ON c.id = pi.comida_id
+        LEFT JOIN categorias cat ON cat.id = c.categoria_id
         ${where}
         ORDER BY p.criado_em, p.id, pi.id
     `, values);
-    return result.rows;
+    return kitchenOnly
+        ? result.rows.filter((row) => !isBeverageCategory(row.categoria_nome, row.comida_nome) && row.status !== "entregue")
+            .map(({ categoria_nome, ...row }) => row)
+        : result.rows.map(({ categoria_nome, ...row }) => row);
 }
 
 export async function getFood(request, response) {
@@ -187,10 +238,10 @@ export async function atualizarMesa(request, response) {
         await getTableAndLock(client, mesaId);
         const active = await client.query(`
             SELECT EXISTS (
-                SELECT 1 FROM pedidos p
-                JOIN pedido_itens pi ON pi.pedido_id = p.id
-                WHERE p.mesa_id = $1 AND p.status = 'aberto'
-                  AND pi.status_preparo <> 'cancelado'
+            SELECT 1 FROM pedidos p
+            JOIN pedido_itens pi ON pi.pedido_id = p.id
+            WHERE p.mesa_id = $1 AND p.status = 'aberto'
+            AND pi.status_preparo <> 'cancelado'
             ) AS has_active
         `, [mesaId]);
         if (status === "livre" && active.rows[0].has_active) {
@@ -217,7 +268,7 @@ export async function deletarMesa(request, response) {
         const result = await database.query(`
             DELETE FROM mesas m
             WHERE m.id = $1
-              AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.mesa_id = m.id)
+            AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.mesa_id = m.id)
             RETURNING m.id
         `, [mesaId]);
         if (!result.rows[0]) throw httpError("Mesa inexistente ou referenciada por pedidos", 409);
@@ -231,9 +282,12 @@ export async function criarPedido(request, response) {
     const client = await database.connect();
     let transactionStarted = false;
     try {
-        if (request.auth?.role !== "garcom") throw httpError("Apenas garçons podem registrar pedidos", 403);
+        if (!["garcom", "admin"].includes(request.auth?.role)) {
+            throw httpError("Seu perfil não pode registrar pedidos", 403);
+        }
         const mesaId = parsePositiveInteger(request.body?.mesa_id, "mesa_id");
         const rawItems = request.body?.itens;
+
         if (!Array.isArray(rawItems) || rawItems.length < 1 || rawItems.length > 50) {
             throw httpError("Informe de 1 a 50 itens no pedido", 400);
         }
@@ -242,12 +296,21 @@ export async function criarPedido(request, response) {
             quantidade: parsePositiveInteger(item?.quantidade, "quantidade"),
             observacao: normalizeObservation(item?.observacao)
         }));
+        const nickname = request.auth.role === "garcom"
+            ? normalizeWaiterNickname(request.body?.garcom_nickname)
+            : "Administração";
+
         const key = String(request.get("Idempotency-Key") || "").trim();
+
         if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)) {
             throw httpError("Idempotency-Key UUID é obrigatório", 400);
         }
         const canonicalItems = [...items].sort((a, b) => a.comidaId - b.comidaId || a.observacao.localeCompare(b.observacao) || a.quantidade - b.quantidade);
-        const fingerprint = createHash("sha256").update(JSON.stringify({ mesa_id: mesaId, itens: canonicalItems })).digest("hex");
+        const fingerprint = createHash("sha256").update(JSON.stringify({
+            mesa_id: mesaId,
+            garcom_nickname: nickname,
+            itens: canonicalItems
+        })).digest("hex");
 
         await client.query("BEGIN");
         transactionStarted = true;
@@ -269,26 +332,39 @@ export async function criarPedido(request, response) {
 
         const mesa = await getTableAndLock(client, mesaId);
         const pedidoResult = await client.query(
-            "INSERT INTO pedidos (mesa_id, status) VALUES ($1, 'aberto') RETURNING id, mesa_id, status, criado_em",
-            [mesaId]
+            "INSERT INTO pedidos (mesa_id, garcom_nickname, status) VALUES ($1, $2, 'aberto') RETURNING id, mesa_id, status, criado_em",
+            [mesaId, nickname]
         );
         const pedido = pedidoResult.rows[0];
         const createdItems = [];
         for (const item of items) {
             const foodResult = await client.query(
-                "SELECT id, nome, preco FROM comidas WHERE id = $1 AND ativa = TRUE FOR SHARE",
+                `SELECT comidas.id, comidas.nome, comidas.preco, categorias.nome AS categoria_nome
+                FROM comidas
+                LEFT JOIN categorias ON categorias.id = comidas.categoria_id
+                WHERE comidas.id = $1 AND comidas.ativa = TRUE
+                FOR SHARE OF comidas`,
                 [item.comidaId]
             );
             const food = foodResult.rows[0];
             if (!food) throw httpError(`Produto ${item.comidaId} não encontrado ou inativo`, 404);
+            const isBeverage = isBeverageCategory(food.categoria_nome, food.nome);
             const priceCents = parseCurrencyCents(String(food.preco), "Preço do cardápio", { allowZero: false });
             const inserted = await client.query(`
                 INSERT INTO pedido_itens
-                    (pedido_id, comida_id, produto_nome_snapshot, quantidade,
-                     preco_unitario_snapshot, observacao, status_preparo)
-                VALUES ($1, $2, $3, $4, $5, $6, 'pendente')
+                (pedido_id, comida_id, produto_nome_snapshot, quantidade,
+                preco_unitario_snapshot, observacao, status_preparo)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
                 RETURNING *
-            `, [pedido.id, food.id, food.nome, item.quantidade, (priceCents / 100).toFixed(2), item.observacao]);
+            `, [
+                pedido.id,
+                food.id,
+                food.nome,
+                item.quantidade,
+                (priceCents / 100).toFixed(2),
+                item.observacao,
+                isBeverage ? "entregue" : "pendente"
+            ]);
             const row = inserted.rows[0];
             createdItems.push({
                 id: row.id,
@@ -321,7 +397,7 @@ export async function criarPedido(request, response) {
 
 export async function listarPedidosAtivos(request, response) {
     try {
-        const rows = await getItemViewRows(database, { activeOnly: true });
+        const rows = await getItemViewRows(database, { kitchenOnly: true });
         return response.status(200).json(rows);
     } catch (error) {
         return respondError(response, error, "Não foi possível carregar os pedidos ativos");
@@ -365,8 +441,10 @@ export async function atualizarPedido(request, response) {
         const quantity = request.body?.quantidade === undefined ? null : parsePositiveInteger(request.body.quantidade, "quantidade");
         const nextStatus = request.body?.status === undefined ? null : validateItemStatus(request.body.status);
         const role = request.auth?.role;
-        if (quantity !== null && role !== "garcom") throw httpError("Apenas garçons podem alterar a quantidade", 403);
-        if (nextStatus !== null && !["cozinha", "admin", "gerencia"].includes(role)) throw httpError("Apenas a cozinha pode atualizar o preparo", 403);
+        if (quantity !== null && !["garcom", "admin"].includes(role)) {
+            throw httpError("Seu perfil não pode alterar a quantidade", 403);
+        }
+        if (nextStatus !== null && !["cozinha", "admin"].includes(role)) throw httpError("Apenas a cozinha pode atualizar o preparo", 403);
         if (quantity === null && nextStatus === null) throw httpError("Nenhuma alteração informada", 400);
 
         await client.query("BEGIN");
@@ -417,14 +495,18 @@ export async function deletarPedido(request, response) {
     const client = await database.connect();
     let transactionStarted = false;
     try {
-        if (request.auth?.role !== "garcom") throw httpError("Apenas garçons podem cancelar itens", 403);
+        if (!["garcom", "admin"].includes(request.auth?.role)) {
+            throw httpError("Seu perfil não pode cancelar itens", 403);
+        }
         const itemId = parsePositiveInteger(request.params.id, "id");
         await client.query("BEGIN");
         transactionStarted = true;
         const { mesaId, item } = await lockItemAndMesa(client, itemId);
         if (item.pedido_status !== "aberto") throw httpError("O pedido não está aberto", 409);
         if (item.status_preparo === "cancelado") throw httpError("O item já foi cancelado", 409);
-        if (item.status_preparo === "entregue") throw httpError("Não é possível cancelar um item já entregue", 409);
+        if (item.status_preparo === "entregue" && request.auth?.role !== "admin") {
+            throw httpError("Não é possível cancelar um item já entregue", 409);
+        }
         const updated = await client.query(`
             UPDATE pedido_itens SET status_preparo = 'cancelado', cancelado_em = CURRENT_TIMESTAMP
             WHERE id = $1 RETURNING *
@@ -486,12 +568,13 @@ export async function detalharConta(request, response) {
                    pi.comida_id, pi.produto_nome_snapshot AS produto,
                    pi.quantidade, pi.preco_unitario_snapshot AS preco_unitario,
                    pi.preco_unitario_snapshot * pi.quantidade AS subtotal,
-                   pi.observacao, pi.status_preparo AS status, pi.criado_em
+                   pi.observacao, pi.status_preparo AS status, pi.criado_em,
+                   CASE WHEN $2::boolean THEN p.garcom_nickname END AS garcom_nickname
             FROM pedidos p JOIN pedido_itens pi ON pi.pedido_id = p.id
             WHERE p.mesa_id = $1 AND p.status = 'aberto'
               AND pi.status_preparo <> 'cancelado'
             ORDER BY p.criado_em, p.id, pi.id
-        `, [mesaId]);
+        `, [mesaId, request.auth?.role === "admin"]);
         if (!result.rows.length) throw httpError("Conta aberta não encontrada", 404);
         const items = result.rows.map((row) => ({
             ...row,
@@ -513,6 +596,50 @@ export async function detalharConta(request, response) {
         });
     } catch (error) {
         return respondError(response, error, "Não foi possível carregar a conta");
+    }
+}
+
+export async function listarRelatorioCaixa(request, response) {
+    try {
+        const [historyResult, cashResult] = await Promise.all([
+            database.query(`
+                SELECT h.id, h.numero_mesa_snapshot AS mesa_numero,
+                       h.subtotal_bruto AS subtotal, h.desconto, h.total, h.criado_em,
+                       COALESCE((
+                           SELECT json_agg(json_build_object(
+                               'forma_pagamento', pd.forma_pagamento,
+                               'valor', pd.valor
+                           ) ORDER BY pd.id)
+                           FROM pagamentos_declarados pd
+                           WHERE pd.historico_id = h.id
+                       ), '[]'::json) AS pagamentos,
+                       COALESCE((
+                           SELECT json_agg(DISTINCT p.garcom_nickname ORDER BY p.garcom_nickname)
+                           FROM pedidos p
+                           WHERE p.historico_id = h.id
+                       ), '[]'::json) AS garcons
+                FROM historico_pedidos h
+                ORDER BY h.criado_em DESC, h.id DESC
+            `),
+            database.query(`
+                SELECT COALESCE(SUM(valor), 0)::numeric(12, 2) AS total_dinheiro
+                FROM pagamentos_declarados
+                WHERE forma_pagamento = 'dinheiro'
+            `)
+        ]);
+        return response.status(200).json({
+            total_dinheiro: Number(cashResult.rows[0].total_dinheiro),
+            fechamentos: historyResult.rows.map((row) => ({
+                ...row,
+                subtotal: Number(row.subtotal),
+                desconto: Number(row.desconto),
+                total: Number(row.total),
+                pagamentos: row.pagamentos,
+                garcons: request.auth?.role === "admin" ? row.garcons : []
+            }))
+        });
+    } catch (error) {
+        return respondError(response, error, "Não foi possível carregar o relatório do caixa");
     }
 }
 
