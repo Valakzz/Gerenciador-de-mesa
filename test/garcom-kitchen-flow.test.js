@@ -70,6 +70,28 @@ test("PostgreSQL + web API: garçom, cozinha, bloqueio de fechamento e reconexã
     })
   });
   assert.equal(replacementManagerOrder.response.status, 201, JSON.stringify(replacementManagerOrder.body));
+  const managerTableBeforePrint = await app.json("/mesas", { role: "admin" });
+  const activeManagerTable = managerTableBeforePrint.body.find((mesa) => Number(mesa.id) === Number(createdTable.body.id));
+  assert.equal(activeManagerTable.estado_visual, "ocupada");
+  await app.database.query(
+    "UPDATE pedidos SET criado_em = CURRENT_TIMESTAMP - INTERVAL '31 minutes' WHERE id = $1",
+    [replacementManagerOrder.body.pedido.id]
+  );
+  const managerTableAfterIdle = await app.json("/mesas", { role: "admin" });
+  assert.equal(
+    managerTableAfterIdle.body.find((mesa) => Number(mesa.id) === Number(createdTable.body.id)).estado_visual,
+    "inativa"
+  );
+  const printManagerOrder = await app.json(`/mesas/${createdTable.body.id}/impressao`, {
+    role: "admin",
+    method: "POST",
+    body: JSON.stringify({ item_ids: replacementManagerOrder.body.pedidos.map((item) => Number(item.id)) })
+  });
+  assert.equal(printManagerOrder.response.status, 200, JSON.stringify(printManagerOrder.body));
+  const managerTableAfterPrint = await app.json("/mesas", { role: "admin" });
+  const printedManagerTable = managerTableAfterPrint.body.find((mesa) => Number(mesa.id) === Number(createdTable.body.id));
+  assert.equal(printedManagerTable.estado_visual, "fechamento_pendente");
+  assert.equal(printedManagerTable.conta_impressa, true);
   const managerCashierDetail = await app.json(`/caixa/contas/${createdTable.body.id}`, { role: "admin" });
   assert.ok(managerCashierDetail.body.itens.every((item) => item.garcom_nickname === "Administração"));
   const missingNickname = await app.json("/pedidos", {
@@ -93,6 +115,72 @@ test("PostgreSQL + web API: garçom, cozinha, bloqueio de fechamento e reconexã
   });
   assert.equal(managerClose.response.status, 201, JSON.stringify(managerClose.body));
   assert.equal(managerClose.body.total, 5.75);
+  const tableAfterManagerClose = await app.json("/mesas", { role: "admin" });
+  const releasedManagerTable = tableAfterManagerClose.body.find((mesa) => Number(mesa.id) === Number(createdTable.body.id));
+  assert.equal(releasedManagerTable.estado_visual, "livre");
+  assert.equal(releasedManagerTable.conta_impressa, false);
+
+  const managerFoodOrder = await app.json("/pedidos", {
+    role: "admin",
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey() },
+    body: JSON.stringify({
+      mesa_id: Number(createdTable.body.id),
+      itens: [{ comida_id: app.comida, quantidade: 1 }]
+    })
+  });
+  assert.equal(managerFoodOrder.response.status, 201, JSON.stringify(managerFoodOrder.body));
+  await app.database.query(
+    "UPDATE pedidos SET criado_em = CURRENT_TIMESTAMP - INTERVAL '31 minutes' WHERE id = $1",
+    [managerFoodOrder.body.pedido.id]
+  );
+  const oldManagerOrderTable = await app.json("/mesas", { role: "admin" });
+  assert.equal(
+    oldManagerOrderTable.body.find((mesa) => Number(mesa.id) === Number(createdTable.body.id)).estado_visual,
+    "inativa"
+  );
+  const newerManagerOrder = await app.json("/pedidos", {
+    role: "admin",
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey() },
+    body: JSON.stringify({
+      mesa_id: Number(createdTable.body.id),
+      itens: [{ comida_id: app.bebida, quantidade: 1 }]
+    })
+  });
+  assert.equal(newerManagerOrder.response.status, 201, JSON.stringify(newerManagerOrder.body));
+  const resetIdleTable = await app.json("/mesas", { role: "admin" });
+  assert.equal(
+    resetIdleTable.body.find((mesa) => Number(mesa.id) === Number(createdTable.body.id)).estado_visual,
+    "ocupada"
+  );
+  const managerFoodItem = managerFoodOrder.body.pedidos[0];
+  for (const status of ["em_preparo", "pronto"]) {
+    const updated = await app.json(`/pedidos/${managerFoodItem.id}`, {
+      role: "cozinha",
+      method: "PUT",
+      body: JSON.stringify({ status })
+    });
+    assert.equal(updated.response.status, 200, JSON.stringify(updated.body));
+  }
+  const readyManagerOrder = await app.json(`/caixa/contas/${createdTable.body.id}`, { role: "admin" });
+  assert.equal(
+    readyManagerOrder.body.itens.find((item) => Number(item.pedido_item_id) === Number(managerFoodItem.id)).status,
+    "pronto"
+  );
+  const waiterReadyOrders = await app.json("/pedidos/meus", {
+    role: "garcom",
+    headers: { "X-Waiter-Nickname": "Bia" }
+  });
+  const readyAdminItem = waiterReadyOrders.body.find((item) => Number(item.id) === Number(managerFoodItem.id));
+  assert.equal(readyAdminItem.status, "pronto");
+  assert.equal(readyAdminItem.garcom_nickname, "Administração");
+  const deliveredAdminItem = await app.json(`/pedidos/${managerFoodItem.id}`, {
+    role: "garcom",
+    method: "PUT",
+    body: JSON.stringify({ status: "entregue" })
+  });
+  assert.equal(deliveredAdminItem.response.status, 200, JSON.stringify(deliveredAdminItem.body));
 
   const key = idempotencyKey();
   const payload = {
@@ -161,8 +249,15 @@ test("PostgreSQL + web API: garçom, cozinha, bloqueio de fechamento e reconexã
   });
   assert.equal(forbiddenUpdate.response.status, 403);
 
+  const myOrders = await app.json("/pedidos/meus", {
+    role: "garcom",
+    headers: { "X-Waiter-Nickname": "Bia" }
+  });
+  assert.equal(myOrders.response.status, 200, JSON.stringify(myOrders.body));
+  assert.equal(myOrders.body.filter((item) => item.garcom_nickname === "Bia").length, 2);
+
   for (const id of itemIds) {
-    for (const status of ["em_preparo", "pronto", "entregue"]) {
+    for (const status of ["em_preparo", "pronto"]) {
       const updated = await app.json(`/pedidos/${id}`, {
         role: "cozinha",
         method: "PUT",
@@ -171,7 +266,48 @@ test("PostgreSQL + web API: garçom, cozinha, bloqueio de fechamento e reconexã
       assert.equal(updated.response.status, 200, JSON.stringify(updated.body));
       assert.equal(updated.body.status_preparo, status);
     }
+    const kitchenCannotDeliver = await app.json(`/pedidos/${id}`, {
+      role: "cozinha",
+      method: "PUT",
+      body: JSON.stringify({ status: "entregue" })
+    });
+    assert.equal(kitchenCannotDeliver.response.status, 403);
+    const otherWaiterCannotDeliver = await app.json(`/pedidos/${id}`, {
+      role: "garcom",
+      method: "PUT",
+      headers: { "X-Waiter-Nickname": "Outro garçom" },
+      body: JSON.stringify({ status: "entregue" })
+    });
+    assert.equal(otherWaiterCannotDeliver.response.status, 403);
+    const delivered = await app.json(`/pedidos/${id}`, {
+      role: "garcom",
+      method: "PUT",
+      headers: { "X-Waiter-Nickname": "Bia" },
+      body: JSON.stringify({ status: "entregue" })
+    });
+    assert.equal(delivered.response.status, 200, JSON.stringify(delivered.body));
   }
+
+  const forbiddenMyOrders = await app.json("/pedidos/meus", {
+    role: "cozinha",
+    headers: { "X-Waiter-Nickname": "Bia" }
+  });
+  assert.equal(forbiddenMyOrders.response.status, 403);
+
+  const forbiddenWaiterClose = await app.json("/pedidos/fechar", {
+    role: "garcom",
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey(), "X-Waiter-Nickname": "Bia" },
+    body: JSON.stringify({
+      mesa_id: Number(app.mesa.id),
+      desconto: 0,
+      pagamentos: [{ forma_pagamento: "dinheiro", valor: 1 }]
+    })
+  });
+  assert.equal(forbiddenWaiterClose.response.status, 403);
+
+  const waiterWithoutIdentity = await app.json("/pedidos/meus", { role: "garcom" });
+  assert.equal(waiterWithoutIdentity.response.status, 400);
 
   const waiterView = await app.json(`/pedidos/${app.mesa.id}`, { role: "garcom" });
   assert.equal(waiterView.response.status, 200);

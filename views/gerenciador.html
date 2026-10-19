@@ -9,6 +9,7 @@
     <link rel="shortcut icon" href="/images/logo.png">
 
     <link rel="stylesheet" href="/css/styles.css">
+    <link rel="stylesheet" href="/css/account-split.css">
 </head>
 <body>
 
@@ -34,6 +35,18 @@
             <!-- MESAS -->
             <div class="mesas-container" id="mesasContainer">
                 <div id="managerMessage" class="manager-message" role="status" hidden></div>
+                <section class="mesa-overview" aria-label="Resumo das mesas">
+                    <div class="mesa-overview-stat free"><strong id="countLivre">0</strong><span>Livres</span></div>
+                    <div class="mesa-overview-stat occupied"><strong id="countOcupada">0</strong><span>Ocupadas</span></div>
+                    <div class="mesa-overview-stat closing"><strong id="countClosing">0</strong><span>Impressas / parciais</span></div>
+                    <div class="mesa-overview-stat inactive"><strong id="countInactive">0</strong><span>Sem pedidos há 30+ min</span></div>
+                </section>
+                <div class="mesa-legend" aria-label="Legenda dos estados das mesas">
+                    <span><i class="legend-dot free"></i> Livre</span>
+                    <span><i class="legend-dot occupied"></i> Ocupada</span>
+                    <span><i class="legend-dot closing"></i> Conta impressa ou parcial</span>
+                    <span><i class="legend-dot inactive"></i> Sem pedidos há 30+ min</span>
+                </div>
                 <div class="mesas-grid" id="mesas">
                     <div class="loading">Carregando mesas...</div>
                 </div>
@@ -73,6 +86,7 @@
     </div>
 
     <script src="/js/auth-client.js"></script>
+    <script src="/js/account-split.js"></script>
     <script src="/js/manager-cashier.js"></script>
     <script src="/js/script.js"></script>
 </body>

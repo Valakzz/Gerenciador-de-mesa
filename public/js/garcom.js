@@ -6,6 +6,10 @@ const state = {
   categorias: [],
   mesa: null,
   pedidos: [],
+  meusPedidos: [],
+  myOrdersLoading: false,
+  myOrdersInitialized: false,
+  previousMyOrderStatuses: new Map(),
   cart: [],
   pendingSubmission: null,
   submitting: false
@@ -211,9 +215,113 @@ function renderOrders() {
   container.innerHTML = '<h3>Pedidos da mesa</h3>' + state.pedidos.map((order) => `
     <div class="order-row">
       <div><strong>${escapeHtml(order.comida_nome)}</strong><div class="subtle">${Number(order.quantidade)} × R$ ${Number(order.preco_unitario).toFixed(2)}${order.observacao ? ` · ${escapeHtml(order.observacao)}` : ''}</div></div>
-      <span class="status ${escapeHtml(order.status)}">${escapeHtml(STATUS_LABELS[order.status] || order.status)}</span>
+      ${order.status === 'pronto'
+        ? `<button class="status ready-delivery" type="button" data-deliver-order="${Number(order.id)}">Pronto · Confirmar entrega</button>`
+        : `<span class="status ${escapeHtml(order.status)}">${escapeHtml(STATUS_LABELS[order.status] || order.status)}</span>`}
     </div>
   `).join('');
+}
+
+function renderMyOrders() {
+  const host = element('myOrders');
+  const groups = new Map();
+  state.meusPedidos.forEach((item) => {
+    const key = Number(item.pedido_cabecalho_id);
+    if (!groups.has(key)) groups.set(key, { id: key, tableId: Number(item.mesa_id), tableNumber: item.mesa_numero, createdAt: item.criado_em, items: [] });
+    groups.get(key).items.push(item);
+  });
+
+  const orders = [...groups.values()].map((order) => {
+    const statuses = order.items.map((item) => item.status);
+    order.status = statuses.includes('pronto') ? 'pronto'
+      : statuses.includes('em_preparo') ? 'em_preparo'
+        : statuses.includes('pendente') ? 'pendente' : 'entregue';
+    return order;
+  }).sort((a, b) => {
+    const priority = { pronto: 0, em_preparo: 1, pendente: 2, entregue: 3 };
+    return priority[a.status] - priority[b.status] || new Date(b.createdAt) - new Date(a.createdAt);
+  });
+
+  if (!orders.length) {
+    host.innerHTML = '<div class="empty">Você ainda não registrou pedidos.</div>';
+    return;
+  }
+  host.innerHTML = orders.map((order) => `
+    <article class="my-order-card ${order.status}">
+      <div class="my-order-heading">
+        <strong>Pedido #${order.id} · Mesa ${escapeHtml(order.tableNumber)}</strong>
+        <span class="status ${order.status}">${escapeHtml(STATUS_LABELS[order.status] || order.status)}</span>
+      </div>
+      <div class="subtle">Horário: ${escapeHtml(formatOrderTime(order.createdAt))}</div>
+      <ul>${order.items.map((item) =>
+        `<li>${escapeHtml(item.quantidade)} × ${escapeHtml(item.comida_nome)} <span class="status ${escapeHtml(item.status)}">${escapeHtml(STATUS_LABELS[item.status] || item.status)}</span>${item.status === 'pronto' ? ` <button type="button" class="status ready-delivery" data-deliver-order="${Number(item.id)}">Confirmar entrega</button>` : ''}</li>`
+      ).join('')}</ul>
+      <button type="button" class="secondary" data-open-order-table="${order.tableId}">Abrir mesa ${escapeHtml(order.tableNumber)}</button>
+    </article>
+  `).join('');
+}
+
+function formatOrderTime(value) {
+  if (!value) return 'Sem horário';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Sem horário'
+    : date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+async function loadMyOrders() {
+  if (state.myOrdersLoading) return;
+  state.myOrdersLoading = true;
+  try {
+    const response = await api(`${API_BASE_URL}/pedidos/meus`);
+    if (!response.ok) throw new Error(`Falha ao carregar seus pedidos (${response.status})`);
+    const orders = await response.json();
+    const readyOrderIds = new Set(orders
+      .filter((order) => order.status === 'pronto')
+      .map((order) => Number(order.pedido_cabecalho_id)));
+    const readyCount = element('myOrdersReadyCount');
+    readyCount.textContent = readyOrderIds.size
+      ? `${readyOrderIds.size} ${readyOrderIds.size === 1 ? 'pedido pronto' : 'pedidos prontos'}`
+      : '';
+    readyCount.hidden = readyOrderIds.size === 0;
+    const nextStatuses = new Map(orders.map((order) => [Number(order.id), order.status]));
+    const notifications = state.myOrdersInitialized
+      ? [...new Map(orders.filter((order) => order.status === 'pronto'
+        && state.previousMyOrderStatuses.get(Number(order.id)) !== 'pronto')
+        .map((order) => [Number(order.pedido_cabecalho_id), order])).values()]
+      : [];
+    state.meusPedidos = orders;
+    state.previousMyOrderStatuses = nextStatuses;
+    state.myOrdersInitialized = true;
+    renderMyOrders();
+    element('myOrdersUpdated').textContent = `Atualizado às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+    if (notifications.length) {
+      element('readyOrderNotifications').textContent = notifications.map((order) =>
+        `Pedido #${order.pedido_cabecalho_id} da Mesa ${order.mesa_numero} está pronto para entrega!`
+      ).join(' ');
+      element('readyOrderNotifications').hidden = false;
+    }
+  } catch (error) {
+    element('myOrders').innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
+    element('myOrdersUpdated').textContent = 'Falha ao atualizar';
+  } finally {
+    state.myOrdersLoading = false;
+  }
+}
+
+async function deliverOrder(itemId) {
+  try {
+    const response = await api(`${API_BASE_URL}/pedidos/${itemId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'entregue' })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Não foi possível confirmar a entrega.');
+    await Promise.all([loadMyOrders(), refreshTableOrders()]);
+    showMessage('Pedido marcado como entregue.');
+  } catch (error) {
+    showMessage(error.message, 'error');
+  }
 }
 
 // Valida e adiciona ao pedido a quantidade escolhida para o produto.
@@ -339,6 +447,29 @@ element('tables').addEventListener('click', (event) => {
   if (mesa) showTableView(mesa);
 });
 
+element('myOrders').addEventListener('click', async (event) => {
+  const deliveryButton = event.target.closest('[data-deliver-order]');
+  if (deliveryButton) {
+    await deliverOrder(Number(deliveryButton.dataset.deliverOrder));
+    return;
+  }
+  const tableButton = event.target.closest('[data-open-order-table]');
+  if (!tableButton) return;
+  const mesaId = Number(tableButton.dataset.openOrderTable);
+  const mesa = state.mesas.find((entry) => Number(entry.id) === mesaId);
+  if (mesa) showTableView(mesa);
+  else {
+    await loadTables();
+    const refreshedMesa = state.mesas.find((entry) => Number(entry.id) === mesaId);
+    if (refreshedMesa) showTableView(refreshedMesa);
+  }
+});
+
+element('currentOrders').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-deliver-order]');
+  if (button) await deliverOrder(Number(button.dataset.deliverOrder));
+});
+
 // Registra as ações da tela para atualizar mesas, cardápio e pedido.
 element('refreshTables').addEventListener('click', loadTables);
 element('backButton').addEventListener('click', returnToTables);
@@ -374,9 +505,13 @@ element('cart').addEventListener('click', (event) => {
 element('sendOrder').addEventListener('click', submitOrder);
 element('waiterNickname').value = sessionStorage.getItem(WAITER_NICKNAME_KEY) || '';
 
-// Carrega as mesas ao abrir a página e atualiza os dados a cada cinco segundos.
-document.addEventListener('DOMContentLoaded', loadTables);
+// Atualiza mesas e pedidos periodicamente para refletir os estados da cozinha sem recarga manual.
+document.addEventListener('DOMContentLoaded', () => {
+  loadTables();
+  loadMyOrders();
+});
 setInterval(() => {
   if (state.mesa) refreshTableOrders();
   else loadTables();
+  loadMyOrders();
 }, 5000);

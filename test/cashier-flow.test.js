@@ -29,7 +29,7 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
     mesa_id: Number(app.mesa.id),
     desconto: 0,
     pagamentos: [
-      { forma_pagamento: "dinheiro", valor: 20 },
+      { forma_pagamento: "dinheiro", valor: 20, valor_recebido: 25.25 },
       { forma_pagamento: "pix", valor: 22.75 }
     ]
   };
@@ -41,16 +41,27 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
   const waiterItems = await app.json(`/pedidos/${app.mesa.id}`, { role: "garcom" });
   assert.equal(waiterItems.response.status, 200);
   assert.equal(waiterItems.body.find((item) => Number(item.comida_id) === app.bebida).status, "entregue");
-  for (const item of tableKitchenItems) {
-    for (const status of ["em_preparo", "pronto", "entregue"]) {
-      const updated = await app.json(`/pedidos/${item.id}`, {
-        role: "cozinha",
-        method: "PUT",
-        body: JSON.stringify({ status })
-      });
-      assert.equal(updated.response.status, 200, JSON.stringify(updated.body));
-    }
+  for (const status of ["em_preparo", "pronto"]) {
+    const updated = await app.json(`/pedidos/${tableKitchenItems[0].id}`, {
+      role: "cozinha",
+      method: "PUT",
+      body: JSON.stringify({ status })
+    });
+    assert.equal(updated.response.status, 200, JSON.stringify(updated.body));
   }
+  const kitchenCannotDeliver = await app.json(`/pedidos/${tableKitchenItems[0].id}`, {
+    role: "cozinha",
+    method: "PUT",
+    body: JSON.stringify({ status: "entregue" })
+  });
+  assert.equal(kitchenCannotDeliver.response.status, 403);
+  const deliveredByWaiter = await app.json(`/pedidos/${tableKitchenItems[0].id}`, {
+    role: "garcom",
+    method: "PUT",
+    headers: { "X-Waiter-Nickname": "Nina" },
+    body: JSON.stringify({ status: "entregue" })
+  });
+  assert.equal(deliveredByWaiter.response.status, 200, JSON.stringify(deliveredByWaiter.body));
   const key = idempotencyKey();
   const underpaid = await app.json("/pedidos/fechar", {
     role: "admin",
@@ -60,6 +71,34 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
   });
   assert.equal(underpaid.response.status, 400);
   assert.match(underpaid.body.error, /exatamente igual/);
+  const insufficientCash = await app.json("/pedidos/fechar", {
+    role: "admin",
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey() },
+    body: JSON.stringify({
+      ...closeBody,
+      pagamentos: [
+        { forma_pagamento: "dinheiro", valor: 20, valor_recebido: 19.99 },
+        { forma_pagamento: "pix", valor: 22.75 }
+      ]
+    })
+  });
+  assert.equal(insufficientCash.response.status, 400);
+  assert.match(insufficientCash.body.error, /insuficiente/);
+  const nonCashChange = await app.json("/pedidos/fechar", {
+    role: "admin",
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey() },
+    body: JSON.stringify({
+      ...closeBody,
+      pagamentos: [
+        { forma_pagamento: "dinheiro", valor: 20 },
+        { forma_pagamento: "pix", valor: 22.75, valor_recebido: 22.75 }
+      ]
+    })
+  });
+  assert.equal(nonCashChange.response.status, 400);
+  assert.match(nonCashChange.body.error, /só se aplica/);
 
   const close = await app.json("/pedidos/fechar", {
     role: "admin",
@@ -70,6 +109,8 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
   assert.equal(close.response.status, 201, JSON.stringify(close.body));
   assert.equal(close.body.total, 42.75);
   assert.equal(close.body.pagamentos.length, 2);
+  assert.equal(close.body.pagamentos[0].troco, 5.25);
+  assert.equal(close.body.pagamentos[0].valor_recebido, 25.25);
   const report = await app.json("/caixa/relatorio", { role: "admin" });
   assert.equal(report.response.status, 200);
   assert.equal(
@@ -105,12 +146,113 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
   assert.equal(historicalItems.rows[0].count, 2);
   assert.equal(recordedPayments.rows[0].count, 2);
   assert.equal(Number(recordedPayments.rows[0].paid), 42.75);
+  const recordedCash = await app.database.query(
+    "SELECT valor_recebido, troco FROM pagamentos_declarados WHERE historico_id = $1 AND forma_pagamento = 'dinheiro'",
+    [close.body.historico.id]
+  );
+  assert.equal(Number(recordedCash.rows[0].valor_recebido), 25.25);
+  assert.equal(Number(recordedCash.rows[0].troco), 5.25);
 
   const persistedOrder = await app.database.query("SELECT status, historico_id FROM pedidos WHERE id = $1", [created.body.pedido.id]);
   assert.equal(persistedOrder.rows[0].status, "fechado");
   assert.equal(Number(persistedOrder.rows[0].historico_id), Number(close.body.historico.id));
   const table = await app.database.query("SELECT status FROM mesas WHERE id = $1", [app.mesa.id]);
   assert.equal(table.rows[0].status, "livre");
+
+  const partialOrder = await app.json("/pedidos", {
+    role: "garcom",
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey() },
+    body: JSON.stringify({
+      mesa_id: Number(app.mesa.id),
+      garcom_nickname: "Nina",
+      itens: [
+        { comida_id: app.comida, quantidade: 2 },
+        { comida_id: app.bebida, quantidade: 1 }
+      ]
+    })
+  });
+  assert.equal(partialOrder.response.status, 201, JSON.stringify(partialOrder.body));
+  const partialFood = partialOrder.body.pedidos.find((item) => Number(item.comida_id) === app.comida);
+  const partialDrink = partialOrder.body.pedidos.find((item) => Number(item.comida_id) === app.bebida);
+  await app.database.query("UPDATE pedido_itens SET status_preparo = 'pendente' WHERE id = $1", [partialDrink.id]);
+  const detailForPartialClose = await app.json(`/caixa/contas/${app.mesa.id}`, { role: "admin" });
+  assert.equal(detailForPartialClose.response.status, 200);
+  assert.equal(detailForPartialClose.body.itens.find((item) =>
+    Number(item.pedido_item_id) === Number(partialDrink.id)
+  ).status, "entregue");
+
+  const partialClose = await app.json("/pedidos/fechar", {
+    role: "admin",
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey() },
+    body: JSON.stringify({
+      mesa_id: Number(app.mesa.id),
+      item_ids: [Number(partialDrink.id)],
+      desconto: 0,
+      pagamentos: [{ forma_pagamento: "pix", valor: 5.75 }]
+    })
+  });
+  assert.equal(partialClose.response.status, 201, JSON.stringify(partialClose.body));
+  assert.equal(partialClose.body.closed, false);
+  assert.equal(partialClose.body.total, 5.75);
+  const tableAfterPartialClose = await app.json("/mesas", { role: "admin" });
+  assert.equal(
+    tableAfterPartialClose.body.find((mesa) => Number(mesa.id) === Number(app.mesa.id)).estado_visual,
+    "fechamento_pendente"
+  );
+  const forbiddenPrint = await app.json(`/mesas/${app.mesa.id}/impressao`, {
+    role: "garcom",
+    method: "POST",
+    body: JSON.stringify({ item_ids: [Number(partialFood.id)] })
+  });
+  assert.equal(forbiddenPrint.response.status, 403);
+  const partialReport = await app.json("/caixa/relatorio", { role: "admin" });
+  assert.ok(partialReport.body.fechamentos.some((entry) =>
+    Number(entry.id) === Number(partialClose.body.historico.id) && entry.garcons.includes("Nina")
+  ));
+  const remainingDetail = await app.json(`/caixa/contas/${app.mesa.id}`, { role: "admin" });
+  assert.equal(remainingDetail.body.itens.length, 1);
+  assert.equal(Number(remainingDetail.body.itens[0].pedido_item_id), Number(partialFood.id));
+  assert.equal(remainingDetail.body.total, 0);
+  const occupiedTable = await app.database.query("SELECT status FROM mesas WHERE id = $1", [app.mesa.id]);
+  assert.equal(occupiedTable.rows[0].status, "ocupada");
+  const alreadyPaid = await app.json("/pedidos/fechar", {
+    role: "admin",
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey() },
+    body: JSON.stringify({
+      mesa_id: Number(app.mesa.id),
+      item_ids: [Number(partialDrink.id)],
+      desconto: 0,
+      pagamentos: [{ forma_pagamento: "pix", valor: 5.75 }]
+    })
+  });
+  assert.equal(alreadyPaid.response.status, 409);
+
+  for (const status of ["em_preparo", "pronto", "entregue"]) {
+    const updated = await app.json(`/pedidos/${partialFood.id}`, {
+      role: "cozinha",
+      method: "PUT",
+      body: JSON.stringify({ status })
+    });
+    assert.equal(updated.response.status, 200, JSON.stringify(updated.body));
+  }
+  const finalPartialClose = await app.json("/pedidos/fechar", {
+    role: "admin",
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey() },
+    body: JSON.stringify({
+      mesa_id: Number(app.mesa.id),
+      item_ids: [Number(partialFood.id)],
+      desconto: 0,
+      pagamentos: [{ forma_pagamento: "dinheiro", valor: 37 }]
+    })
+  });
+  assert.equal(finalPartialClose.response.status, 201, JSON.stringify(finalPartialClose.body));
+  assert.equal(finalPartialClose.body.closed, true);
+  const finalTable = await app.database.query("SELECT status FROM mesas WHERE id = $1", [app.mesa.id]);
+  assert.equal(finalTable.rows[0].status, "livre");
 
   const canceledOrder = await app.json("/pedidos", {
     role: "garcom",

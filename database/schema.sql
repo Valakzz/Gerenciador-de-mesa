@@ -36,6 +36,11 @@ CREATE TABLE IF NOT EXISTS mesas (
     CONSTRAINT mesas_status_valido CHECK (status IN ('livre', 'ocupada'))
 );
 
+CREATE TABLE IF NOT EXISTS mesa_impressoes (
+    mesa_id BIGINT PRIMARY KEY REFERENCES mesas(id) ON DELETE CASCADE,
+    impresso_em TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Historico e' o fechamento financeiro; caixa_fechamentos guarda somente
 -- a chave e a resposta idempotente da requisicao HTTP.
 CREATE TABLE IF NOT EXISTS historico_pedidos (
@@ -118,12 +123,21 @@ CREATE TABLE IF NOT EXISTS pagamentos_declarados (
     historico_id BIGINT NOT NULL REFERENCES historico_pedidos(id) ON DELETE RESTRICT,
     forma_pagamento TEXT NOT NULL,
     valor NUMERIC(12, 2) NOT NULL,
+    valor_recebido NUMERIC(12, 2),
+    troco NUMERIC(12, 2) NOT NULL DEFAULT 0,
     criado_em TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     referencia_declarada TEXT,
     CONSTRAINT pagamentos_forma_valida CHECK (
         forma_pagamento IN ('dinheiro', 'cartao_debito', 'cartao_credito', 'pix')
     ),
-    CONSTRAINT pagamentos_valor_positivo CHECK (valor > 0)
+    CONSTRAINT pagamentos_valor_positivo CHECK (valor > 0),
+    CONSTRAINT pagamentos_recebido_valido CHECK (
+        (forma_pagamento = 'dinheiro' AND (valor_recebido IS NULL OR valor_recebido >= valor))
+        OR (forma_pagamento <> 'dinheiro' AND valor_recebido IS NULL)
+    ),
+    CONSTRAINT pagamentos_troco_valido CHECK (
+        troco >= 0 AND (forma_pagamento = 'dinheiro' OR troco = 0)
+    )
 );
 
 -- O backend deve bloquear o fechamento se existir item nao cancelado com

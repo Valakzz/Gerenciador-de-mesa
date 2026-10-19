@@ -130,11 +130,51 @@ async function setMesaStatusFromOpenOrders(client, mesaId) {
         WHERE p.mesa_id = $1
         AND p.status = 'aberto'
         AND pi.status_preparo <> 'cancelado'
+        AND NOT EXISTS (
+            SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+        )
         ) AS ocupada
     `, [mesaId]);
     const status = active.rows[0].ocupada ? "ocupada" : "livre";
     await client.query("UPDATE mesas SET status = $1 WHERE id = $2", [status, mesaId]);
+    if (status === "livre") {
+        await client.query("DELETE FROM mesa_impressoes WHERE mesa_id = $1", [mesaId]);
+    }
     return status;
+}
+
+async function finalizeOrderIfNoOpenItems(client, orderId) {
+    const openItems = await client.query(`
+        SELECT EXISTS (
+            SELECT 1 FROM pedido_itens pi
+            WHERE pi.pedido_id = $1 AND pi.status_preparo <> 'cancelado'
+              AND NOT EXISTS (
+                  SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+              )
+        ) AS has_open_items
+    `, [orderId]);
+    if (openItems.rows[0].has_open_items) return null;
+
+    const lastHistory = await client.query(`
+        SELECT hi.historico_id
+        FROM historico_itens hi JOIN pedido_itens pi ON pi.id = hi.pedido_item_id
+        WHERE pi.pedido_id = $1
+        ORDER BY hi.historico_id DESC
+        LIMIT 1
+    `, [orderId]);
+    if (lastHistory.rows[0]) {
+        await client.query(
+            "UPDATE pedidos SET status = 'fechado', historico_id = $1 WHERE id = $2 AND status = 'aberto'",
+            [lastHistory.rows[0].historico_id, orderId]
+        );
+        return "fechado";
+    }
+
+    await client.query(`
+        UPDATE pedidos SET status = 'cancelado', cancelado_em = COALESCE(cancelado_em, CURRENT_TIMESTAMP)
+        WHERE id = $1 AND status = 'aberto'
+    `, [orderId]);
+    return "cancelado";
 }
 
 async function getTableAndLock(client, mesaId) {
@@ -151,7 +191,12 @@ async function getItemViewRows(queryable, { mesaId, activeOnly = false, kitchenO
         values.push(mesaId);
         filters.push(`p.mesa_id = $${values.length}`);
     }
-    if (activeOnly || kitchenOnly) filters.push("p.status = 'aberto' AND pi.status_preparo <> 'cancelado'");
+    if (activeOnly || kitchenOnly) {
+        filters.push(`p.status = 'aberto' AND pi.status_preparo <> 'cancelado'
+            AND NOT EXISTS (
+                SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+            )`);
+    }
     const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
     const result = await queryable.query(`
         SELECT pi.id, pi.id AS pedido_id, p.id AS pedido_cabecalho_id,
@@ -219,10 +264,102 @@ export async function criarMesa(request, response) {
 
 export async function listarMesas(request, response) {
     try {
-        const result = await database.query("SELECT * FROM mesas ORDER BY numero");
-        return response.status(200).json(result.rows);
+        const result = await database.query(`
+            WITH activity AS (
+                SELECT p.mesa_id,
+                       COUNT(pi.id) FILTER (WHERE NOT EXISTS (
+                           SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                       ))::int AS item_count,
+                       COALESCE(SUM(pi.preco_unitario_snapshot * pi.quantidade)
+                           FILTER (WHERE NOT EXISTS (
+                               SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                           )), 0)::numeric(12, 2) AS total,
+                       MAX(p.criado_em) AS ultimo_pedido,
+                       BOOL_OR(EXISTS (
+                           SELECT 1 FROM pedido_itens paid_item
+                           JOIN historico_itens hi ON hi.pedido_item_id = paid_item.id
+                           WHERE paid_item.pedido_id = p.id
+                       )) AS fechamento_parcial
+                FROM pedidos p
+                JOIN pedido_itens pi ON pi.pedido_id = p.id
+                WHERE p.status = 'aberto' AND pi.status_preparo <> 'cancelado'
+                GROUP BY p.mesa_id
+            )
+            SELECT m.*,
+                   COALESCE(a.item_count, 0) AS itens_abertos,
+                   COALESCE(a.total, 0)::numeric(12, 2) AS total_aberto,
+                   a.ultimo_pedido,
+                   CASE WHEN a.ultimo_pedido IS NULL THEN NULL
+                       ELSE FLOOR(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - a.ultimo_pedido)) / 60)::int
+                   END AS minutos_sem_pedido,
+                   (a.item_count > 0 AND COALESCE(a.fechamento_parcial, FALSE)) AS fechamento_parcial,
+                   (a.item_count > 0 AND imp.mesa_id IS NOT NULL) AS conta_impressa,
+                   CASE
+                       WHEN a.item_count > 0 AND (imp.mesa_id IS NOT NULL OR COALESCE(a.fechamento_parcial, FALSE))
+                           THEN 'fechamento_pendente'
+                       WHEN a.item_count > 0 AND a.ultimo_pedido <= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
+                           THEN 'inativa'
+                       WHEN a.item_count > 0 THEN 'ocupada'
+                       ELSE 'livre'
+                   END AS estado_visual
+            FROM mesas m
+            LEFT JOIN activity a ON a.mesa_id = m.id
+            LEFT JOIN mesa_impressoes imp ON imp.mesa_id = m.id
+            ORDER BY m.numero
+        `);
+        return response.status(200).json(result.rows.map((row) => ({
+            ...row,
+            itens_abertos: Number(row.itens_abertos),
+            total_aberto: Number(row.total_aberto),
+            minutos_sem_pedido: row.minutos_sem_pedido === null ? null : Number(row.minutos_sem_pedido)
+        })));
     } catch (error) {
         return respondError(response, error, "Não foi possível carregar as mesas");
+    }
+}
+
+export async function marcarContaImpressa(request, response) {
+    const client = await database.connect();
+    let transactionStarted = false;
+    try {
+        const mesaId = parsePositiveInteger(request.params.id, "id");
+        const rawItemIds = request.body?.item_ids;
+        if (!Array.isArray(rawItemIds) || rawItemIds.length < 1 || rawItemIds.length > 50) {
+            throw httpError("Selecione ao menos um item válido para imprimir", 400);
+        }
+        const itemIds = [...new Set(rawItemIds.map((id) => parsePositiveInteger(id, "item_ids")))];
+        if (itemIds.length !== rawItemIds.length) throw httpError("A seleção contém itens duplicados", 400);
+        await client.query("BEGIN");
+        transactionStarted = true;
+        await getTableAndLock(client, mesaId);
+        const matchingItems = await client.query(`
+            SELECT pi.id
+            FROM pedido_itens pi
+            JOIN pedidos p ON p.id = pi.pedido_id
+            WHERE p.mesa_id = $1 AND p.status = 'aberto'
+              AND pi.id = ANY($2::bigint[])
+              AND pi.status_preparo <> 'cancelado'
+              AND NOT EXISTS (
+                  SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+              )
+            FOR UPDATE OF p, pi
+        `, [mesaId, itemIds]);
+        if (matchingItems.rows.length !== itemIds.length) {
+            throw httpError("Um ou mais itens selecionados não pertencem à conta aberta", 409);
+        }
+        await client.query(`
+            INSERT INTO mesa_impressoes (mesa_id, impresso_em)
+            VALUES ($1, CURRENT_TIMESTAMP)
+            ON CONFLICT (mesa_id) DO UPDATE SET impresso_em = EXCLUDED.impresso_em
+        `, [mesaId]);
+        await client.query("COMMIT");
+        transactionStarted = false;
+        return response.status(200).json({ message: "Impressão registrada sem fechar a conta", mesa_id: mesaId });
+    } catch (error) {
+        await rollback(client, transactionStarted, "registro de impressão");
+        return respondError(response, error, "Não foi possível registrar a impressão");
+    } finally {
+        client.release();
     }
 }
 
@@ -249,6 +386,9 @@ export async function atualizarMesa(request, response) {
         }
         if (status === "ocupada" && !active.rows[0].has_active) {
             throw httpError("A mesa só pode ser ocupada ao registrar um pedido", 409);
+        }
+        if (status === "livre") {
+            await client.query("DELETE FROM mesa_impressoes WHERE mesa_id = $1", [mesaId]);
         }
         const result = await client.query("UPDATE mesas SET status = $1 WHERE id = $2 RETURNING *", [status, mesaId]);
         await client.query("COMMIT");
@@ -296,9 +436,14 @@ export async function criarPedido(request, response) {
             quantidade: parsePositiveInteger(item?.quantidade, "quantidade"),
             observacao: normalizeObservation(item?.observacao)
         }));
+        const requestNickname = request.get("X-Waiter-Nickname");
         const nickname = request.auth.role === "garcom"
-            ? normalizeWaiterNickname(request.body?.garcom_nickname)
+            ? normalizeWaiterNickname(requestNickname || request.body?.garcom_nickname)
             : "Administração";
+        if (request.auth.role === "garcom" && request.body?.garcom_nickname
+            && normalizeWaiterNickname(request.body.garcom_nickname) !== nickname) {
+            throw httpError("O apelido do pedido não corresponde à sessão do garçom", 403);
+        }
 
         const key = String(request.get("Idempotency-Key") || "").trim();
 
@@ -331,6 +476,9 @@ export async function criarPedido(request, response) {
         }
 
         const mesa = await getTableAndLock(client, mesaId);
+        if (mesa.status === "livre") {
+            await client.query("DELETE FROM mesa_impressoes WHERE mesa_id = $1", [mesaId]);
+        }
         const pedidoResult = await client.query(
             "INSERT INTO pedidos (mesa_id, garcom_nickname, status) VALUES ($1, $2, 'aberto') RETURNING id, mesa_id, status, criado_em",
             [mesaId, nickname]
@@ -414,6 +562,32 @@ export async function listarPedidos(request, response) {
     }
 }
 
+export async function listarMeusPedidos(request, response) {
+    try {
+        const nickname = normalizeWaiterNickname(request.get("X-Waiter-Nickname"));
+        const result = await database.query(`
+            SELECT pi.id, pi.id AS pedido_id, p.id AS pedido_cabecalho_id,
+                   p.mesa_id, m.numero AS mesa_numero, pi.comida_id,
+                   pi.produto_nome_snapshot AS comida_nome, pi.quantidade,
+                   pi.preco_unitario_snapshot AS preco_unitario, pi.observacao,
+                   pi.status_preparo AS status, p.criado_em, p.garcom_nickname,
+                   p.status AS pedido_status
+            FROM pedidos p
+            JOIN pedido_itens pi ON pi.pedido_id = p.id
+            JOIN mesas m ON m.id = p.mesa_id
+            WHERE (
+                p.garcom_nickname = $1
+                OR (p.garcom_nickname = 'Administração' AND p.status = 'aberto')
+            )
+              AND pi.status_preparo <> 'cancelado'
+            ORDER BY p.criado_em DESC, p.id DESC, pi.id
+        `, [nickname]);
+        return response.status(200).json(result.rows);
+    } catch (error) {
+        return respondError(response, error, "Não foi possível carregar seus pedidos");
+    }
+}
+
 async function lockItemAndMesa(client, itemId) {
     const lookup = await client.query(`
         SELECT p.mesa_id
@@ -424,12 +598,17 @@ async function lockItemAndMesa(client, itemId) {
     const mesaId = Number(lookup.rows[0].mesa_id);
     await getTableAndLock(client, mesaId);
     const itemResult = await client.query(`
-        SELECT pi.*, p.status AS pedido_status
+        SELECT pi.*, p.status AS pedido_status, p.garcom_nickname
         FROM pedido_itens pi JOIN pedidos p ON p.id = pi.pedido_id
         WHERE pi.id = $1
         FOR UPDATE OF p, pi
     `, [itemId]);
     if (!itemResult.rows[0]) throw httpError("Item do pedido não encontrado", 404);
+    const settledItem = await client.query(
+        "SELECT EXISTS (SELECT 1 FROM historico_itens WHERE pedido_item_id = $1) AS fechado",
+        [itemId]
+    );
+    if (settledItem.rows[0].fechado) throw httpError("Este item já foi pago e não pode ser alterado", 409);
     return { mesaId, item: itemResult.rows[0] };
 }
 
@@ -444,13 +623,28 @@ export async function atualizarPedido(request, response) {
         if (quantity !== null && !["garcom", "admin"].includes(role)) {
             throw httpError("Seu perfil não pode alterar a quantidade", 403);
         }
-        if (nextStatus !== null && !["cozinha", "admin"].includes(role)) throw httpError("Apenas a cozinha pode atualizar o preparo", 403);
+        if (nextStatus !== null && !["cozinha", "garcom", "admin"].includes(role)) throw httpError("Seu perfil não pode atualizar o status do pedido", 403);
+        if (role === "cozinha" && nextStatus !== null && !["em_preparo", "pronto"].includes(nextStatus)) {
+            throw httpError("A cozinha só pode marcar pedidos como em preparo ou prontos", 403);
+        }
+        if (role === "garcom" && (quantity !== null || nextStatus !== "entregue")) {
+            throw httpError("O garçom só pode confirmar a entrega de pedidos prontos", 403);
+        }
         if (quantity === null && nextStatus === null) throw httpError("Nenhuma alteração informada", 400);
 
         await client.query("BEGIN");
         transactionStarted = true;
         const { mesaId, item } = await lockItemAndMesa(client, itemId);
         if (item.pedido_status !== "aberto") throw httpError("O pedido não está aberto", 409);
+        if (role === "garcom") {
+            if (item.garcom_nickname !== "Administração") {
+                const nickname = normalizeWaiterNickname(request.get("X-Waiter-Nickname"));
+                if (nickname !== item.garcom_nickname) throw httpError("Este pedido pertence a outro garçom", 403);
+            }
+            if (item.status_preparo !== "pronto" || nextStatus !== "entregue") {
+                throw httpError("Só é possível entregar um pedido que esteja pronto", 409);
+            }
+        }
         if (quantity !== null && (item.status_preparo !== "pendente" || item.cancelado_em)) {
             throw httpError("Só é possível alterar a quantidade de um item pendente", 409);
         }
@@ -470,15 +664,7 @@ export async function atualizarPedido(request, response) {
             `UPDATE pedido_itens SET ${updates.join(", ")} WHERE id = $${values.length} RETURNING *`,
             values
         );
-        if (nextStatus === "cancelado") {
-            const remaining = await client.query(`
-                SELECT COUNT(*)::int AS total FROM pedido_itens
-                WHERE pedido_id = $1 AND status_preparo <> 'cancelado'
-            `, [item.pedido_id]);
-            if (remaining.rows[0].total === 0) {
-                await client.query("UPDATE pedidos SET status = 'cancelado', cancelado_em = CURRENT_TIMESTAMP WHERE id = $1 AND status = 'aberto'", [item.pedido_id]);
-            }
-        }
+        if (nextStatus === "cancelado") await finalizeOrderIfNoOpenItems(client, item.pedido_id);
         await setMesaStatusFromOpenOrders(client, mesaId);
         await client.query("COMMIT");
         transactionStarted = false;
@@ -511,13 +697,7 @@ export async function deletarPedido(request, response) {
             UPDATE pedido_itens SET status_preparo = 'cancelado', cancelado_em = CURRENT_TIMESTAMP
             WHERE id = $1 RETURNING *
         `, [itemId]);
-        const remaining = await client.query(
-            "SELECT COUNT(*)::int AS total FROM pedido_itens WHERE pedido_id = $1 AND status_preparo <> 'cancelado'",
-            [item.pedido_id]
-        );
-        if (remaining.rows[0].total === 0) {
-            await client.query("UPDATE pedidos SET status = 'cancelado', cancelado_em = CURRENT_TIMESTAMP WHERE id = $1 AND status = 'aberto'", [item.pedido_id]);
-        }
+        await finalizeOrderIfNoOpenItems(client, item.pedido_id);
         const mesaStatus = await setMesaStatusFromOpenOrders(client, mesaId);
         await client.query("COMMIT");
         transactionStarted = false;
@@ -538,15 +718,19 @@ export async function listarContasAbertas(request, response) {
     try {
         const result = await database.query(`
             SELECT m.id AS mesa_id, m.numero AS mesa_numero, m.status AS mesa_status,
-                   COUNT(pi.id) FILTER (WHERE pi.status_preparo <> 'cancelado')::int AS itens,
-                   COUNT(pi.id) FILTER (WHERE pi.status_preparo NOT IN ('cancelado', 'entregue'))::int AS itens_bloqueando_fechamento,
+                   COUNT(pi.id) FILTER (WHERE pi.status_preparo <> 'cancelado'
+                       AND NOT EXISTS (SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id))::int AS itens,
+                   COUNT(pi.id) FILTER (WHERE pi.status_preparo NOT IN ('cancelado', 'entregue')
+                       AND NOT EXISTS (SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id))::int AS itens_bloqueando_fechamento,
                    COALESCE(SUM(pi.preco_unitario_snapshot * pi.quantidade)
-                       FILTER (WHERE pi.status_preparo = 'entregue'), 0)::numeric(12,2) AS total
+                       FILTER (WHERE pi.status_preparo = 'entregue'
+                           AND NOT EXISTS (SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id)), 0)::numeric(12,2) AS total
             FROM mesas m
             JOIN pedidos p ON p.mesa_id = m.id AND p.status = 'aberto'
             JOIN pedido_itens pi ON pi.pedido_id = p.id
             GROUP BY m.id, m.numero, m.status
-            HAVING COUNT(pi.id) FILTER (WHERE pi.status_preparo <> 'cancelado') > 0
+            HAVING COUNT(pi.id) FILTER (WHERE pi.status_preparo <> 'cancelado'
+                AND NOT EXISTS (SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id)) > 0
             ORDER BY m.numero
         `);
         return response.status(200).json(result.rows.map((row) => ({
@@ -563,6 +747,7 @@ export async function detalharConta(request, response) {
         const mesaId = parsePositiveInteger(request.params.mesaId, "mesaId");
         const mesaResult = await database.query("SELECT id, numero, status FROM mesas WHERE id = $1", [mesaId]);
         if (!mesaResult.rows[0]) throw httpError("Mesa não encontrada", 404);
+        await markOpenBeveragesAsDelivered(database, mesaId);
         const result = await database.query(`
             SELECT p.id AS pedido_cabecalho_id, pi.id AS pedido_item_id,
                    pi.comida_id, pi.produto_nome_snapshot AS produto,
@@ -573,6 +758,9 @@ export async function detalharConta(request, response) {
             FROM pedidos p JOIN pedido_itens pi ON pi.pedido_id = p.id
             WHERE p.mesa_id = $1 AND p.status = 'aberto'
               AND pi.status_preparo <> 'cancelado'
+              AND NOT EXISTS (
+                  SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+              )
             ORDER BY p.criado_em, p.id, pi.id
         `, [mesaId, request.auth?.role === "admin"]);
         if (!result.rows.length) throw httpError("Conta aberta não encontrada", 404);
@@ -608,15 +796,19 @@ export async function listarRelatorioCaixa(request, response) {
                        COALESCE((
                            SELECT json_agg(json_build_object(
                                'forma_pagamento', pd.forma_pagamento,
-                               'valor', pd.valor
+                               'valor', pd.valor,
+                               'valor_recebido', pd.valor_recebido,
+                               'troco', pd.troco
                            ) ORDER BY pd.id)
                            FROM pagamentos_declarados pd
                            WHERE pd.historico_id = h.id
                        ), '[]'::json) AS pagamentos,
                        COALESCE((
                            SELECT json_agg(DISTINCT p.garcom_nickname ORDER BY p.garcom_nickname)
-                           FROM pedidos p
-                           WHERE p.historico_id = h.id
+                           FROM historico_itens hi
+                           JOIN pedido_itens pi ON pi.id = hi.pedido_item_id
+                           JOIN pedidos p ON p.id = pi.pedido_id
+                           WHERE hi.historico_id = h.id
                        ), '[]'::json) AS garcons
                 FROM historico_pedidos h
                 ORDER BY h.criado_em DESC, h.id DESC
@@ -649,8 +841,26 @@ function normalizePayments(rawPayments) {
         const method = String(entry?.forma_pagamento || "").trim().toLowerCase();
         if (!PAYMENT_METHODS.has(method)) throw httpError(`Forma de pagamento inválida no item ${index + 1}`, 400);
         const amountCents = parseCurrencyCents(entry?.valor, `Valor do pagamento ${index + 1}`, { allowZero: false });
-        return { forma_pagamento: method, valor_centavos: amountCents };
-    }).sort((a, b) => a.forma_pagamento.localeCompare(b.forma_pagamento) || a.valor_centavos - b.valor_centavos);
+        if (method !== "dinheiro" && entry?.valor_recebido !== undefined) {
+            throw httpError(`Valor recebido só se aplica a pagamentos em dinheiro (item ${index + 1})`, 400);
+        }
+        const receivedCents = method === "dinheiro"
+            ? entry?.valor_recebido === undefined
+                ? amountCents
+                : parseCurrencyCents(entry.valor_recebido, `Valor recebido ${index + 1}`, { allowZero: false })
+            : null;
+        if (receivedCents !== null && receivedCents < amountCents) {
+            throw httpError(`O valor recebido em dinheiro no item ${index + 1} é insuficiente`, 400);
+        }
+        return {
+            forma_pagamento: method,
+            valor_centavos: amountCents,
+            valor_recebido_centavos: receivedCents,
+            troco_centavos: receivedCents === null ? 0 : receivedCents - amountCents
+        };
+    }).sort((a, b) => a.forma_pagamento.localeCompare(b.forma_pagamento)
+        || a.valor_centavos - b.valor_centavos
+        || (a.valor_recebido_centavos ?? 0) - (b.valor_recebido_centavos ?? 0));
     return payments;
 }
 
@@ -661,15 +871,27 @@ export async function fecharConta(request, response) {
         const mesaId = parsePositiveInteger(request.body?.mesa_id, "mesa_id");
         const discountCents = parseCurrencyCents(request.body?.desconto ?? 0, "Desconto");
         const payments = normalizePayments(request.body?.pagamentos);
+        const requestedItemIds = request.body?.item_ids;
+        if (requestedItemIds !== undefined && (!Array.isArray(requestedItemIds) || !requestedItemIds.length)) {
+            throw httpError("Selecione ao menos um item para fechar", 400);
+        }
+        const itemIds = requestedItemIds === undefined
+            ? null
+            : [...new Set(requestedItemIds.map((id) => parsePositiveInteger(id, "item_ids")))].sort((a, b) => a - b);
+        if (itemIds && itemIds.length !== requestedItemIds.length) {
+            throw httpError("A lista de itens selecionados contém duplicatas", 400);
+        }
         const key = String(request.get("Idempotency-Key") || "").trim();
         if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)) {
             throw httpError("Idempotency-Key UUID é obrigatório", 400);
         }
-        const fingerprint = createHash("sha256").update(JSON.stringify({
+        const closeIdentity = {
             mesa_id: mesaId,
             desconto_centavos: discountCents,
             pagamentos: payments
-        })).digest("hex");
+        };
+        if (itemIds) closeIdentity.item_ids = itemIds;
+        const fingerprint = createHash("sha256").update(JSON.stringify(closeIdentity)).digest("hex");
 
         await client.query("BEGIN");
         transactionStarted = true;
@@ -701,17 +923,34 @@ export async function fecharConta(request, response) {
             SELECT pi.*, p.status AS pedido_status
             FROM pedido_itens pi JOIN pedidos p ON p.id = pi.pedido_id
             WHERE p.id = ANY($1::bigint[])
+              AND pi.status_preparo <> 'cancelado'
+              AND NOT EXISTS (
+                  SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+              )
+              AND ($2::bigint[] IS NULL OR pi.id = ANY($2::bigint[]))
             ORDER BY p.id, pi.id
             FOR UPDATE OF p, pi
-        `, [orderIds]);
-        const nonCancelled = itemResult.rows.filter((item) => item.status_preparo !== "cancelado");
+        `, [orderIds, itemIds]);
+        if (itemIds && itemResult.rows.length !== itemIds.length) {
+            throw httpError("Um ou mais itens selecionados não pertencem à conta aberta", 409);
+        }
+        const nonCancelled = itemResult.rows;
         if (!nonCancelled.length) {
-            await client.query(`
-                UPDATE pedidos SET status = 'cancelado', cancelado_em = COALESCE(cancelado_em, CURRENT_TIMESTAMP)
-                WHERE id = ANY($1::bigint[]) AND status = 'aberto'
-            `, [orderIds]);
-            await client.query("UPDATE mesas SET status = 'livre' WHERE id = $1", [mesaId]);
-            const body = { message: "Todos os itens foram cancelados; nenhuma cobrança foi registrada", closed: false, mesa_id: mesaId, replayed: false };
+            if (itemIds) throw httpError("Selecione ao menos um item ainda aberto para fechar", 409);
+            const finalizedOrders = [];
+            for (const orderId of orderIds) {
+                finalizedOrders.push(await finalizeOrderIfNoOpenItems(client, orderId));
+            }
+            await setMesaStatusFromOpenOrders(client, mesaId);
+            const previouslyPaid = finalizedOrders.includes("fechado");
+            const body = {
+                message: previouslyPaid
+                    ? "Conta finalizada; nenhuma nova cobrança foi registrada"
+                    : "Todos os itens foram cancelados; nenhuma cobrança foi registrada",
+                closed: previouslyPaid,
+                mesa_id: mesaId,
+                replayed: false
+            };
             await client.query("UPDATE caixa_fechamentos SET resposta = $1::jsonb WHERE chave = $2", [JSON.stringify(body), key]);
             await client.query("COMMIT");
             transactionStarted = false;
@@ -719,7 +958,7 @@ export async function fecharConta(request, response) {
         }
         const blockers = nonCancelled.filter((item) => item.status_preparo !== "entregue");
         if (blockers.length) {
-            throw httpError("Não é possível fechar: todos os itens não cancelados devem estar entregues", 409);
+            throw httpError("Não é possível fechar: todos os itens selecionados devem estar entregues", 409);
         }
 
         const subtotalCents = nonCancelled.reduce((sum, item) =>
@@ -749,20 +988,53 @@ export async function fecharConta(request, response) {
         }
         for (const payment of payments) {
             await client.query(`
-                INSERT INTO pagamentos_declarados (historico_id, forma_pagamento, valor)
-                VALUES ($1, $2, $3)
-            `, [history.id, payment.forma_pagamento, formatMoney(payment.valor_centavos)]);
+                INSERT INTO pagamentos_declarados (historico_id, forma_pagamento, valor, valor_recebido, troco)
+                VALUES ($1, $2, $3, $4, $5)
+            `, [
+                history.id,
+                payment.forma_pagamento,
+                formatMoney(payment.valor_centavos),
+                payment.valor_recebido_centavos === null ? null : formatMoney(payment.valor_recebido_centavos),
+                formatMoney(payment.troco_centavos)
+            ]);
         }
         await client.query(`
-            UPDATE pedidos SET status = 'fechado', historico_id = $1
-            WHERE id = ANY($2::bigint[]) AND status = 'aberto'
+            UPDATE pedidos p SET status = 'fechado', historico_id = $1
+            WHERE p.id = ANY($2::bigint[]) AND p.status = 'aberto'
+              AND NOT EXISTS (
+                  SELECT 1 FROM pedido_itens pi
+                  WHERE pi.pedido_id = p.id AND pi.status_preparo <> 'cancelado'
+                    AND NOT EXISTS (
+                        SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                    )
+              )
         `, [history.id, orderIds]);
-        await client.query("UPDATE mesas SET status = 'livre' WHERE id = $1", [mesaId]);
+        await setMesaStatusFromOpenOrders(client, mesaId);
+        const remainingResult = await client.query(`
+            SELECT EXISTS (
+                SELECT 1 FROM pedidos p
+                JOIN pedido_itens pi ON pi.pedido_id = p.id
+                WHERE p.mesa_id = $1 AND p.status = 'aberto'
+                  AND pi.status_preparo <> 'cancelado'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                  )
+            ) AS has_remaining_items
+        `, [mesaId]);
+        const hasRemainingItems = remainingResult.rows[0].has_remaining_items;
         const resultBody = {
-            message: "Conta fechada com sucesso",
+            message: hasRemainingItems ? "Pagamento parcial registrado; a conta continua aberta" : "Conta fechada com sucesso",
+            closed: !hasRemainingItems,
             historico: history,
             total: totalCents / 100,
-            pagamentos: payments.map((payment) => ({ forma_pagamento: payment.forma_pagamento, valor: payment.valor_centavos / 100 })),
+            pagamentos: payments.map((payment) => ({
+                forma_pagamento: payment.forma_pagamento,
+                valor: payment.valor_centavos / 100,
+                ...(payment.valor_recebido_centavos === null ? {} : {
+                    valor_recebido: payment.valor_recebido_centavos / 100,
+                    troco: payment.troco_centavos / 100
+                })
+            })),
             replayed: false
         };
         await client.query("UPDATE caixa_fechamentos SET resposta = $1::jsonb WHERE chave = $2", [JSON.stringify(resultBody), key]);

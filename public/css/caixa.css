@@ -184,10 +184,25 @@ header small {
 
 .line-item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
   gap: 8px;
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
+}
+
+.line-item .item-selection,
+.select-all-items input {
+  width: 18px;
+  min-height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--brand);
+}
+
+.select-all-items {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
 }
 
 .line-item:last-child {
@@ -218,6 +233,17 @@ header small {
   display: grid;
   grid-template-columns: 1fr;
   gap: 10px;
+}
+
+.cash-change-hint {
+  display: block;
+  margin-top: 5px;
+  color: var(--good);
+  font-weight: 600;
+}
+
+.cash-change-hint.error {
+  color: var(--danger);
   margin-top: 12px;
 }
 
@@ -236,6 +262,13 @@ select {
   border: 1px solid #cfd8e3;
   border-radius: 10px;
   background: white;
+}
+
+input.item-selection,
+.select-all-items input {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .primary {

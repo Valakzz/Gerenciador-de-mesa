@@ -67,8 +67,6 @@ function renderPedidoCard(pedido) {
     actions = `<button class="btn-primary" data-action="em_preparo" data-id="${pedido.id}">Iniciar preparo</button>`;
   } else if (status === 'em_preparo') {
     actions = `<button class="btn-success" data-action="pronto" data-id="${pedido.id}">Marcar pronto</button>`;
-  } else if (status === 'pronto') {
-    actions = `<button class="btn-warning" data-action="entregue" data-id="${pedido.id}">Entregue</button>`;
   }
 
   return `

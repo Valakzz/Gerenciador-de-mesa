@@ -3,10 +3,12 @@ import { authenticate, allowRoles } from "../middleware/auth.js";
 import {
     criarMesa,
     listarMesas,
+    marcarContaImpressa,
     atualizarMesa,
     deletarMesa,
     criarPedido,
     listarPedidos,
+    listarMeusPedidos,
     atualizarPedido,
     deletarPedido,
     fecharConta,
@@ -29,11 +31,13 @@ router.get("/categorias", authenticate, allowRoles(...operationalRoles), getCate
 
 router.get("/mesas", authenticate, allowRoles(...operationalRoles), listarMesas);
 router.post("/mesas", authenticate, allowRoles("admin"), criarMesa);
+router.post("/mesas/:id/impressao", authenticate, allowRoles("admin"), marcarContaImpressa);
 router.put("/mesas/:id", authenticate, allowRoles("admin"), atualizarMesa);
 router.delete("/mesas/:id", authenticate, allowRoles("admin"), deletarMesa);
 
 router.post("/pedidos", authenticate, allowRoles("garcom", "admin"), criarPedido);
-router.get("/pedidos/ativos", authenticate, allowRoles(...orderRoles), listarPedidosAtivos);
+router.get("/pedidos/meus", authenticate, allowRoles("garcom"), listarMeusPedidos);
+router.get("/pedidos/ativos", authenticate, allowRoles("cozinha", "admin"), listarPedidosAtivos);
 router.get("/pedidos/:mesaId", authenticate, allowRoles(...orderRoles), listarPedidos);
 router.put("/pedidos/:id", authenticate, allowRoles("garcom", "cozinha", "admin"), atualizarPedido);
 router.delete("/pedidos/:id", authenticate, allowRoles("garcom", "admin"), deletarPedido);

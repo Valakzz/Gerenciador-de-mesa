@@ -9,6 +9,15 @@ let filtroAtual = 'todos';
 let itensPedidoEmMontagem = [];
 let envioPedidoPendente = null;
 let rascunhoMesaId = null;
+let mesaIdDaSelecaoImpressao = null;
+let pedidosDesmarcadosParaImpressao = new Set();
+let pausaAtualizacaoSelecaoAte = 0;
+let versaoSelecaoImpressao = 0;
+
+function pausarAtualizacaoAposSelecao() {
+    pausaAtualizacaoSelecaoAte = Date.now() + 15000;
+    versaoSelecaoImpressao += 1;
+}
 
 function escaparHtml(valor) {
     return String(valor ?? '').replace(/[&<>"']/g, caractere => ({
@@ -60,6 +69,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 setInterval(async () => {
     if (atualizacaoGerenciadorEmAndamento) return;
+    if (Date.now() < pausaAtualizacaoSelecaoAte) return;
     atualizacaoGerenciadorEmAndamento = true;
     try {
         await carregarMesas();
@@ -70,6 +80,7 @@ setInterval(async () => {
 
 // ===== FUNÇÃO PARA CARREGAR MESAS DO BANCO =====
 async function carregarMesas() {
+    const versaoSelecao = versaoSelecaoImpressao;
     const container = document.getElementById('mesas');
     const message = document.getElementById('managerMessage');
     try {
@@ -82,8 +93,10 @@ async function carregarMesas() {
             throw new Error(errorData.error || `Falha ao carregar mesas (${response.status})`);
         }
         const mesas = await response.json();
+        if (versaoSelecao !== versaoSelecaoImpressao || Date.now() < pausaAtualizacaoSelecaoAte) return;
         message.hidden = true;
         message.textContent = '';
+        atualizarResumoMesas(mesas);
         container.innerHTML = '';
         if (mesas.length === 0) {
             contadorMesas = 0;
@@ -124,7 +137,7 @@ async function adicionarMesa() {
         }
         const mesaSalva = result;
         contadorMesas = Number(mesaSalva.numero);
-        criarMesaHTML(mesaSalva);
+        await carregarMesas();
     } catch (error) {
         alert('Erro ao criar mesa: ' + error.message);
     }
@@ -134,19 +147,34 @@ async function adicionarMesa() {
 function criarMesaHTML(mesa) {
     const container = document.getElementById('mesas');
     const novaMesa = document.createElement('section');
-    novaMesa.className = 'mesa-card';
+    novaMesa.className = `mesa-card mesa-estado-${mesa.estado_visual || (mesa.status === 'ocupada' ? 'ocupada' : 'livre')}`;
     novaMesa.dataset.id = mesa.id;
     novaMesa.dataset.numero = mesa.numero;
+    novaMesa.dataset.estadoVisual = mesa.estado_visual || (mesa.status === 'ocupada' ? 'ocupada' : 'livre');
+    novaMesa.dataset.minutosSemPedido = mesa.minutos_sem_pedido ?? '';
+    novaMesa.dataset.ultimoPedido = mesa.ultimo_pedido || '';
+    novaMesa.dataset.impressa = String(Boolean(mesa.conta_impressa));
+    novaMesa.dataset.fechamentoParcial = String(Boolean(mesa.fechamento_parcial));
     novaMesa.pedidos = [];
+    const estadoLabel = {
+        livre: 'Livre',
+        ocupada: 'Ocupada',
+        inativa: 'Sem pedido 30+ min',
+        fechamento_pendente: 'Impressa / parcial'
+    }[novaMesa.dataset.estadoVisual] || 'Livre';
     novaMesa.innerHTML = `
         <div class="mesa-header">
             <h2>Mesa ${mesa.numero}</h2>
-            <span class="mesa-status ${mesa.status || 'livre'}">● ${mesa.status === 'ocupada' ? 'Ocupada' : 'Livre'}</span>
+            <span class="mesa-status ${novaMesa.dataset.estadoVisual}">● ${estadoLabel}</span>
         </div>
         <div class="mesa-info">
-            <span>0 itens</span>
-            <span>R$ 0,00</span>
+            <span>${Number(mesa.itens_abertos || 0)} itens</span>
+            <span>R$ ${Number(mesa.total_aberto || 0).toFixed(2)}</span>
         </div>
+        <span class="mesa-info-extra">${mesa.estado_visual === 'inativa'
+        ? `Sem novos pedidos há ${Number(mesa.minutos_sem_pedido)} minutos`
+        : mesa.conta_impressa ? 'Conta impressa'
+            : mesa.fechamento_parcial ? 'Fechamento parcial registrado' : '&nbsp;'}</span>
     `;
     novaMesa.onclick = function () {
         abrirMesa(this);
@@ -154,8 +182,28 @@ function criarMesaHTML(mesa) {
     container.appendChild(novaMesa);
 }
 
+function atualizarResumoMesas(mesas) {
+    const counts = mesas.reduce((summary, mesa) => {
+        summary.livre += mesa.estado_visual === 'livre' ? 1 : 0;
+        summary.ocupada += Number(mesa.itens_abertos) > 0 ? 1 : 0;
+        summary.fechamento += mesa.estado_visual === 'fechamento_pendente' ? 1 : 0;
+        summary.inativa += mesa.estado_visual === 'inativa' ? 1 : 0;
+        return summary;
+    }, { livre: 0, ocupada: 0, fechamento: 0, inativa: 0 });
+    document.getElementById('countLivre').textContent = String(counts.livre);
+    document.getElementById('countOcupada').textContent = String(counts.ocupada);
+    document.getElementById('countClosing').textContent = String(counts.fechamento);
+    document.getElementById('countInactive').textContent = String(counts.inativa);
+}
+
 // ===== FUNÇÃO PARA ABRIR MESA (CARREGA PEDIDOS) =====
 async function abrirMesa(section) {
+    const versaoSelecao = versaoSelecaoImpressao;
+    const mesaIdAtual = Number(section.dataset.id);
+    if (mesaIdDaSelecaoImpressao !== mesaIdAtual) {
+        mesaIdDaSelecaoImpressao = mesaIdAtual;
+        pedidosDesmarcadosParaImpressao = new Set();
+    }
     mesaSelecionada = section;
 
     // Carrega os pedidos do banco
@@ -187,24 +235,38 @@ async function abrirMesa(section) {
         console.error('Erro ao carregar pedidos:', error);
         section.pedidos = section.pedidos || [];
     }
+    if (versaoSelecao !== versaoSelecaoImpressao) return;
+
+    const idsDosPedidos = new Set((section.pedidos || []).map((pedido) => Number(pedido.pedido_id)));
+    pedidosDesmarcadosParaImpressao = new Set([...pedidosDesmarcadosParaImpressao]
+        .filter((id) => idsDosPedidos.has(id)));
 
     // ===== RENDERIZA O PAINEL =====
     const painel = document.getElementById('painel');
     const total = section.pedidos?.reduce((acc, p) => acc + (p.preco * p.quantidade), 0) || 0;
     const qtdItens = section.pedidos?.length || 0;
     const status = qtdItens > 0 ? 'ocupada' : 'livre';
-    const statusLabel = qtdItens > 0 ? '🟠 Ocupada' : '🟢 Livre';
+    const estadoVisual = qtdItens > 0 ? section.dataset.estadoVisual || 'ocupada' : 'livre';
+    const statusLabel = {
+        livre: '⚪ Livre',
+        ocupada: '🟢 Ocupada',
+        inativa: '🟡 Sem novos pedidos',
+        fechamento_pendente: '🔴 Impressa / parcial'
+    }[estadoVisual] || 'Ocupada';
+    const idleMinutes = section.dataset.minutosSemPedido === ''
+        ? null : Number(section.dataset.minutosSemPedido);
 
     
     let listaPedidos = '';
     if (section.pedidos && section.pedidos.length > 0) {
         listaPedidos = section.pedidos.map(pedido => `
             <div class="pedido-item">
+                <input class="pedido-selecao" type="checkbox" data-pedido-selecao="${pedido.pedido_id}" ${pedidosDesmarcadosParaImpressao.has(Number(pedido.pedido_id)) ? '' : 'checked'} aria-label="Selecionar ${escaparHtml(pedido.nome)}">
                 <div class="pedido-info">
                     <span class="pedido-nome">${pedido.nome}</span>
-                    <span class="pedido-qtd">${pedido.quantidade}x</span>
                 </div>
                 <div class="pedido-direita">
+                    <span class="pedido-qtd">${pedido.quantidade}x</span>
                     <span class="pedido-preco">R$ ${(pedido.preco * pedido.quantidade).toFixed(2)}</span>
                     ${pedido.status !== 'cancelado' ? `<button class="btn-remover-item" onclick="removerItemDireto(${pedido.pedido_id})" title="Remover item">✕</button>` : ''}
                 </div>
@@ -226,6 +288,7 @@ async function abrirMesa(section) {
                     <div class="painel-status">
                         <span class="status-item">Status: <span class="status-${status}">${statusLabel}</span></span>
                         <span class="status-item">Itens: <strong>${qtdItens}</strong></span>
+                        ${idleMinutes !== null && qtdItens > 0 ? `<span class="status-item">Sem novos pedidos há <strong>${idleMinutes} minutos</strong></span>` : ''}
                     </div>
                 </div>
                 <button class="btn-fechar-painel" onclick="fecharPainel()">✕</button>
@@ -233,6 +296,7 @@ async function abrirMesa(section) {
 
             <div class="lista-pedidos">
                 <h3>📝 Pedidos</h3>
+                ${section.pedidos?.length ? `<label class="selecionar-todos-itens"><input id="selecionarTodosPedidos" type="checkbox" ${pedidosDesmarcadosParaImpressao.size === 0 ? 'checked' : ''}> Selecionar todos</label>` : ''}
                 ${listaPedidos}
             </div>
 
@@ -255,7 +319,45 @@ async function abrirMesa(section) {
         </div>
     `;
 
+    const selecionarTodos = document.getElementById('selecionarTodosPedidos');
+    if (selecionarTodos) {
+        selecionarTodos.indeterminate = pedidosDesmarcadosParaImpressao.size > 0
+            && pedidosDesmarcadosParaImpressao.size < section.pedidos.length;
+        selecionarTodos.addEventListener('change', () => {
+            pausarAtualizacaoAposSelecao();
+            painel.querySelectorAll('[data-pedido-selecao]').forEach((checkbox) => {
+                checkbox.checked = selecionarTodos.checked;
+                const id = Number(checkbox.dataset.pedidoSelecao);
+                if (selecionarTodos.checked) pedidosDesmarcadosParaImpressao.delete(id);
+                else pedidosDesmarcadosParaImpressao.add(id);
+            });
+            atualizarTotalSelecionado(painel, section.pedidos);
+        });
+        painel.querySelectorAll('[data-pedido-selecao]').forEach((checkbox) => {
+            checkbox.addEventListener('change', () => {
+                pausarAtualizacaoAposSelecao();
+                const id = Number(checkbox.dataset.pedidoSelecao);
+                if (checkbox.checked) pedidosDesmarcadosParaImpressao.delete(id);
+                else pedidosDesmarcadosParaImpressao.add(id);
+                const checkboxes = [...painel.querySelectorAll('[data-pedido-selecao]')];
+                selecionarTodos.checked = checkboxes.every((item) => item.checked);
+                selecionarTodos.indeterminate = checkboxes.some((item) => item.checked);
+                atualizarTotalSelecionado(painel, section.pedidos);
+            });
+        });
+    }
+
     atualizarStatusMesa(section);
+}
+
+function atualizarTotalSelecionado(painel, pedidos) {
+    const idsSelecionados = new Set([...painel.querySelectorAll('[data-pedido-selecao]:checked')]
+        .map((checkbox) => Number(checkbox.dataset.pedidoSelecao)));
+    const total = pedidos.reduce((sum, pedido) => idsSelecionados.has(Number(pedido.pedido_id))
+        ? sum + pedido.preco * pedido.quantidade
+        : sum, 0);
+    const totalEl = painel.querySelector('.painel-total .total-valor');
+    if (totalEl) totalEl.textContent = `R$ ${total.toFixed(2)}`;
 }
 
 // ===== ATUALIZAR STATUS VISUAL DA MESA =====
@@ -265,14 +367,18 @@ function atualizarStatusMesa(section) {
     const infoEl = section.querySelector('.mesa-info');
     const qtd = section.pedidos?.length || 0;
     const total = section.pedidos?.reduce((acc, p) => acc + (p.preco * p.quantidade), 0) || 0;
+    const estadoVisual = qtd > 0 ? section.dataset.estadoVisual || 'ocupada' : 'livre';
+    section.classList.remove('mesa-estado-livre', 'mesa-estado-ocupada', 'mesa-estado-inativa', 'mesa-estado-fechamento_pendente');
+    section.classList.add(`mesa-estado-${estadoVisual}`);
     if (statusEl) {
-        if (qtd > 0) {
-            statusEl.textContent = '● Ocupada';
-            statusEl.className = 'mesa-status ocupada';
-        } else {
-            statusEl.textContent = '● Livre';
-            statusEl.className = 'mesa-status livre';
-        }
+        const labels = {
+            livre: '● Livre',
+            ocupada: '● Ocupada',
+            inativa: '● Sem pedidos 30+ min',
+            fechamento_pendente: '● Impressa / parcial'
+        };
+        statusEl.textContent = labels[estadoVisual] || labels.ocupada;
+        statusEl.className = `mesa-status ${estadoVisual}`;
     }
     if (infoEl) {
         infoEl.innerHTML = `<span>${qtd} itens</span><span>R$ ${total.toFixed(2)}</span>`;
@@ -613,8 +719,8 @@ function fecharPainel() {
     mesaSelecionada = null;
 }
 
-// ===== IMPRIMIR CONTA (MANTIDO COMO ESTAVA) =====
-function imprimirConta() {
+// ===== IMPRIMIR CONTA =====
+async function imprimirConta() {
     if (!mesaSelecionada || !mesaSelecionada.pedidos || mesaSelecionada.pedidos.length === 0) {
         alert('Nenhum pedido para imprimir!');
         return;
@@ -627,7 +733,39 @@ function imprimirConta() {
     const horaFormatada = dataHora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const numeroComanda = Math.floor(Math.random() * 1000).toString().padStart(4, '0');
 
-    for (const pedido of mesaSelecionada.pedidos) {
+    const painel = document.getElementById('painel');
+    const idsSelecionados = new Set([...painel.querySelectorAll('[data-pedido-selecao]:checked')]
+        .map((checkbox) => Number(checkbox.dataset.pedidoSelecao)));
+    const pedidosSelecionados = mesaSelecionada.pedidos.filter((pedido) =>
+        !painel.querySelector('[data-pedido-selecao]') || idsSelecionados.has(Number(pedido.pedido_id))
+    );
+    if (!pedidosSelecionados.length) {
+        alert('Selecione ao menos um item para imprimir!');
+        return;
+    }
+    const janela = window.open('', '_blank', 'width=400,height=600,menubar=no,toolbar=no,location=no,status=no');
+    if (!janela) {
+        alert('Permita a abertura da janela de impressão e tente novamente.');
+        return;
+    }
+    try {
+        const response = await apiFetch(`${API_BASE_URL}/mesas/${Number(mesaSelecionada.dataset.id)}/impressao`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ item_ids: pedidosSelecionados.map((pedido) => Number(pedido.pedido_id)) })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || `Não foi possível registrar a impressão (${response.status})`);
+        mesaSelecionada.dataset.impressa = 'true';
+        mesaSelecionada.dataset.estadoVisual = 'fechamento_pendente';
+        atualizarStatusMesa(mesaSelecionada);
+    } catch (error) {
+        janela.close();
+        alert(`A impressão não foi registrada: ${error.message}`);
+        return;
+    }
+
+    for (const pedido of pedidosSelecionados) {
         const subtotal = pedido.preco * pedido.quantidade;
         total += subtotal;
         const nomeItem = pedido.nome.length > 28 ? pedido.nome.substring(0, 25) + '...' : pedido.nome;
@@ -642,8 +780,6 @@ function imprimirConta() {
 
     const mesaNome = mesaSelecionada.querySelector('h2').textContent;
     const numeroMesa = mesaNome.replace(/\D/g, '');
-
-    const janela = window.open('', '_blank', 'width=400,height=600,menubar=no,toolbar=no,location=no,status=no');
 
     janela.document.write(`
         <!DOCTYPE html>

@@ -69,11 +69,16 @@
       : 'Informe o token de acesso da sua função:';
     let token = sessionStorage.getItem(tokenStorageKey) || promptForToken(tokenPrompt);
 
-    if (route === '/garcom' && !ensureWaiterNickname()) {
-      window.alert('O apelido do garçom é obrigatório para continuar.');
-      return window.fetch(url, requestOptions);
+    if (route === '/garcom') {
+      const nickname = ensureWaiterNickname();
+      if (!nickname) {
+        window.alert('O apelido do garçom é obrigatório para continuar.');
+        return window.fetch(url, requestOptions);
+      }
+      headers.set('X-Waiter-Nickname', nickname);
     }
 
+    requestOptions.headers = headers;
     let response = await window.fetch(url, authorizationOptions(requestOptions, token));
     if (route === '/gerenciador' && [401, 403].includes(response.status)) {
       if (!managerTokenRefresh) {

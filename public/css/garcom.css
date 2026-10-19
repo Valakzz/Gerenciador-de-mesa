@@ -189,6 +189,16 @@ header small {
     gap: 6px;
   }
 
+  .my-orders-toggle {
+    flex-wrap: wrap;
+  }
+
+  .my-orders-toggle .subtle {
+    width: 100%;
+    margin-left: 0;
+    text-align: right;
+  }
+
   .header-logout {
     min-height: 38px;
     padding: 7px 9px;
@@ -338,6 +348,115 @@ textarea {
 .status.pronto {
   background: #dcfae6;
   color: #067647;
+}
+
+.status.entregue {
+  background: #f2f4f7;
+  color: #344054;
+}
+
+.ready-delivery {
+  min-height: 36px;
+  border: 2px solid #067647;
+  border-radius: 999px;
+  padding: 6px 10px;
+  background: #dcfae6;
+  color: #067647;
+}
+
+.ready-delivery:hover {
+  background: #b7ebc6;
+}
+
+.my-orders {
+  margin-bottom: 18px;
+}
+
+.my-orders-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.my-orders-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.my-orders-toggle::before {
+  content: "▸";
+  color: var(--brand);
+  font-size: 1.1rem;
+  transition: transform 0.15s ease;
+}
+
+.my-orders[open] .my-orders-toggle::before {
+  transform: rotate(90deg);
+}
+
+.my-orders-title {
+  font-weight: 700;
+}
+
+.my-orders-toggle .subtle {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.my-orders-ready-count {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #dcfae6;
+  color: #067647;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.my-orders-content {
+  padding-top: 8px;
+}
+
+.my-order-card {
+  margin: 10px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--info);
+  border-radius: 12px;
+  background: white;
+}
+
+.my-order-card.pronto {
+  border-left-color: var(--success);
+}
+
+.my-order-card.em_preparo {
+  border-left-color: var(--info);
+}
+
+.my-order-card.entregue {
+  border-left-color: #98a2b3;
+}
+
+.my-order-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.my-order-card ul {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  padding-left: 20px;
+}
+
+.my-order-card li .status {
+  margin-left: 4px;
+  border-width: 1px;
 }
 
 .notice {

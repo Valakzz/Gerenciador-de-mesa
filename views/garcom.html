@@ -23,6 +23,17 @@
     <div id="message" class="notice" role="status" hidden></div>
 
     <section id="tablesView" class="view active">
+      <details class="card my-orders">
+        <summary class="my-orders-toggle">
+          <span id="myOrdersHeading" class="my-orders-title">Meus pedidos</span>
+          <span id="myOrdersReadyCount" class="my-orders-ready-count" role="status" aria-live="polite" hidden></span>
+          <span id="myOrdersUpdated" class="subtle">Atualizando...</span>
+        </summary>
+        <div class="my-orders-content">
+          <div id="readyOrderNotifications" class="notice success" role="status" aria-live="polite" hidden></div>
+          <div id="myOrders"><div class="empty">Carregando seus pedidos...</div></div>
+        </div>
+      </details>
       <div class="section-title"><h2>Mesas</h2><button id="refreshTables" class="secondary" type="button">Atualizar</button></div>
       <div id="tables" class="mesas"><div class="empty">Carregando mesas...</div></div>
     </section>

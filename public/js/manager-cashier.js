@@ -10,6 +10,7 @@ let managerCheckoutMesaId = null;
 let managerCheckoutDetail = null;
 let managerCheckoutPending = null;
 let managerCheckoutSubmitting = false;
+let managerCheckoutSelectedItemIds = new Set();
 
 function escapeManagerCashierHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -37,6 +38,19 @@ function renderManagerCheckout() {
   const panel = document.getElementById('painel');
   const detail = managerCheckoutDetail;
   const locked = managerCheckoutSubmitting || Boolean(managerCheckoutPending);
+  const openItemIds = new Set((detail?.itens || []).map((item) => Number(item.pedido_item_id)));
+  if (managerCheckoutPending?.body.item_ids?.some((id) => !openItemIds.has(Number(id)))) {
+    panel.innerHTML = `
+      <section class="manager-checkout">
+        <div class="notice">Há um fechamento sem confirmação. Recupere o resultado usando a mesma chave para evitar duplicar o pagamento.</div>
+        <button class="btn-acao btn-fechar" id="managerRetryClose" type="button">Recuperar confirmação do fechamento</button>
+      </section>
+    `;
+    document.getElementById('managerRetryClose').addEventListener('click', () => {
+      submitManagerCheckout({ preventDefault() {} });
+    });
+    return;
+  }
   const payments = managerCheckoutPending?.body.pagamentos?.length
     ? managerCheckoutPending.body.pagamentos
     : [{ forma_pagamento: 'dinheiro', valor: '' }];
@@ -50,6 +64,7 @@ function renderManagerCheckout() {
       <div class="manager-checkout-items">
         ${detail.itens.map((item) => `
           <div class="manager-checkout-item">
+            <input type="checkbox" data-checkout-item="${Number(item.pedido_item_id)}" ${managerCheckoutSelectedItemIds.has(Number(item.pedido_item_id)) ? 'checked' : ''} ${locked ? 'disabled' : ''} aria-label="Selecionar ${escapeManagerCashierHtml(item.produto)}">
             <div>
               <strong>${escapeManagerCashierHtml(item.quantidade)} × ${escapeManagerCashierHtml(item.produto)}</strong>
               <div class="manager-checkout-muted">Unitário: ${formatManagerCashierMoney(item.preco_unitario)}${item.observacao ? ` · ${escapeManagerCashierHtml(item.observacao)}` : ''}</div>
@@ -59,8 +74,10 @@ function renderManagerCheckout() {
           </div>
         `).join('')}
       </div>
-      ${detail.itens_bloqueando_fechamento > 0 ? `<div class="notice error">Fechamento bloqueado: ${Number(detail.itens_bloqueando_fechamento)} item(ns) ainda não foram entregues.</div>` : ''}
-      <div class="manager-checkout-total"><span>Total dos itens entregues</span><strong>${formatManagerCashierMoney(detail.total)}</strong></div>
+      <label class="selecionar-todos-itens"><input id="managerSelectAll" type="checkbox" ${managerCheckoutSelectedItemIds.size === detail.itens.length ? 'checked' : ''} ${locked ? 'disabled' : ''}> Selecionar todos</label>
+      <div class="manager-checkout-total"><span>Total dos itens selecionados</span><strong>${formatManagerCashierMoney(managerSelectedSubtotal())}</strong></div>
+      <div id="managerAccountSplit"></div>
+      <div id="managerSelectionNotice" class="notice error" hidden></div>
       <form id="managerCheckoutForm">
         <fieldset ${locked ? 'disabled' : ''}>
           <legend>Pagamentos declarados</legend>
@@ -72,8 +89,12 @@ function renderManagerCheckout() {
                     ${Object.entries(MANAGER_CASHIER_PAYMENT_LABELS).map(([value, label]) => `<option value="${value}" ${payment.forma_pagamento === value ? 'selected' : ''}>${label}</option>`).join('')}
                   </select>
                 </label>
-                <label>Valor (R$)
+                <label>Valor aplicado à conta (R$)
                   <input data-payment-amount type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeManagerCashierHtml(payment.valor ?? '')}" required>
+                </label>
+                <label class="manager-cash-received-field" ${payment.forma_pagamento === 'dinheiro' ? '' : 'hidden'}>Valor recebido em dinheiro (R$)
+                  <input data-cash-received type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeManagerCashierHtml(payment.valor_recebido ?? payment.valor ?? '')}" ${payment.forma_pagamento === 'dinheiro' ? 'required' : ''}>
+                  <span class="manager-cash-change" data-cash-change aria-live="polite"></span>
                 </label>
               </div>
             `).join('')}
@@ -85,18 +106,41 @@ function renderManagerCheckout() {
         </fieldset>
         ${managerCheckoutPending ? '<div class="notice">Existe um fechamento sem confirmação. Reenvie sem alterar os dados; a chave evita duplicação.</div>' : ''}
         <div id="managerCheckoutMessage" class="notice" role="status" hidden></div>
-        <button class="btn-acao btn-fechar manager-checkout-submit" type="submit" ${managerCheckoutSubmitting || !detail.pode_fechar ? 'disabled' : ''}>
-          ${managerCheckoutPending ? 'Confirmar fechamento com segurança' : 'Registrar pagamento e fechar mesa'}
+        <button class="btn-acao btn-fechar manager-checkout-submit" type="submit" ${managerCheckoutSubmitting || !managerCanCloseSelection() ? 'disabled' : ''}>
+          ${managerCheckoutPending ? 'Confirmar fechamento com segurança' : 'Registrar pagamento dos itens selecionados'}
         </button>
       </form>
     </section>
   `;
+
+  const accountTotal = detail.itens.reduce((total, item) => total + Number(item.subtotal), 0);
+  window.renderAccountSplitCalculator(accountTotal, 'managerAccountSplit');
 
   document.getElementById('managerCheckoutBack').addEventListener('click', () => {
     const table = document.querySelector(`#mesas [data-id="${managerCheckoutMesaId}"]`);
     if (table) window.abrirMesa(table);
   });
   document.getElementById('managerCheckoutForm').addEventListener('submit', submitManagerCheckout);
+  document.getElementById('managerSelectAll').addEventListener('change', (event) => {
+    managerCheckoutSelectedItemIds = event.currentTarget.checked
+      ? new Set(detail.itens.map((item) => Number(item.pedido_item_id)))
+      : new Set();
+    panel.querySelectorAll('[data-checkout-item]').forEach((checkbox) => {
+      checkbox.checked = event.currentTarget.checked;
+    });
+    updateManagerCheckoutSelection();
+  });
+  panel.querySelectorAll('[data-checkout-item]').forEach((checkbox) => {
+    checkbox.addEventListener('change', () => {
+      const id = Number(checkbox.dataset.checkoutItem);
+      if (checkbox.checked) managerCheckoutSelectedItemIds.add(id);
+      else managerCheckoutSelectedItemIds.delete(id);
+      const selectAll = document.getElementById('managerSelectAll');
+      selectAll.checked = managerCheckoutSelectedItemIds.size === detail.itens.length;
+      selectAll.indeterminate = managerCheckoutSelectedItemIds.size > 0 && !selectAll.checked;
+      updateManagerCheckoutSelection();
+    });
+  });
   document.getElementById('managerAddPayment').addEventListener('click', () => {
     if (locked) return;
     const row = document.createElement('div');
@@ -107,12 +151,117 @@ function renderManagerCheckout() {
           ${Object.entries(MANAGER_CASHIER_PAYMENT_LABELS).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}
         </select>
       </label>
-      <label>Valor (R$)
+      <label>Valor aplicado à conta (R$)
         <input data-payment-amount type="number" min="0.01" step="0.01" inputmode="decimal" required>
+      </label>
+      <label class="manager-cash-received-field">Valor recebido em dinheiro (R$)
+        <input data-cash-received type="number" min="0.01" step="0.01" inputmode="decimal" required>
+        <span class="manager-cash-change" data-cash-change aria-live="polite"></span>
       </label>
     `;
     document.getElementById('managerPaymentRows').append(row);
+    bindManagerPaymentRow(row);
+    updateManagerCheckoutSelection();
   });
+  document.querySelectorAll('#managerPaymentRows .manager-payment-row').forEach(bindManagerPaymentRow);
+  document.getElementById('managerDiscount').addEventListener('input', updateManagerCheckoutSelection);
+  updateManagerCheckoutSelection();
+}
+
+function managerCurrencyCents(value) {
+  if (value === '' || value === null || value === undefined) return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount >= 0 ? Math.round(amount * 100) : null;
+}
+
+function bindManagerPaymentRow(row) {
+  const method = row.querySelector('[data-payment-method]');
+  const amount = row.querySelector('[data-payment-amount]');
+  const received = row.querySelector('[data-cash-received]');
+  method.addEventListener('change', updateManagerCheckoutSelection);
+  amount.addEventListener('input', updateManagerCheckoutSelection);
+  received.addEventListener('input', updateManagerCheckoutSelection);
+}
+
+function managerSelectedSubtotal() {
+  return (managerCheckoutDetail?.itens || []).reduce((total, item) =>
+    managerCheckoutSelectedItemIds.has(Number(item.pedido_item_id)) ? total + Number(item.subtotal) : total, 0);
+}
+
+function managerCanCloseSelection() {
+  const selected = (managerCheckoutDetail?.itens || []).filter((item) =>
+    managerCheckoutSelectedItemIds.has(Number(item.pedido_item_id)));
+  return selected.length > 0 && selected.every((item) => item.status === 'entregue');
+}
+
+function updateManagerCheckoutSelection() {
+  const panel = document.getElementById('painel');
+  const rows = [...panel.querySelectorAll('#managerPaymentRows .manager-payment-row')];
+  if (!managerCheckoutPending) {
+    const cashRows = rows.filter((row) => row.querySelector('[data-payment-method]').value === 'dinheiro');
+    let autoRow = null;
+    let otherPaymentsCents = 0;
+    if (rows.length === 1) {
+      autoRow = rows[0];
+    } else if (cashRows.length === 1) {
+      const otherRows = rows.filter((row) => row !== cashRows[0]);
+      const otherAmounts = otherRows.map((row) => managerCurrencyCents(row.querySelector('[data-payment-amount]').value));
+      if (otherAmounts.every((amount) => amount !== null)) {
+        autoRow = cashRows[0];
+        otherPaymentsCents = otherAmounts.reduce((sum, amount) => sum + amount, 0);
+      }
+    }
+    if (autoRow) {
+      const row = autoRow;
+      const amount = row.querySelector('[data-payment-amount]');
+      const received = row.querySelector('[data-cash-received]');
+      const oldAmount = managerCurrencyCents(amount.value);
+      const selectedCents = Math.round(managerSelectedSubtotal() * 100);
+      const discountCents = managerCurrencyCents(document.getElementById('managerDiscount').value) || 0;
+      const dueCents = Math.max(0, selectedCents - discountCents - otherPaymentsCents);
+      const receivedCents = managerCurrencyCents(received.value);
+      if (row.querySelector('[data-payment-method]').value === 'dinheiro'
+        && (receivedCents === null || receivedCents === oldAmount)) {
+        received.value = (dueCents / 100).toFixed(2);
+      }
+      amount.value = (dueCents / 100).toFixed(2);
+    }
+  }
+  for (const row of rows) {
+    const isCash = row.querySelector('[data-payment-method]').value === 'dinheiro';
+    const cashFields = row.querySelector('.manager-cash-received-field');
+    const amount = row.querySelector('[data-payment-amount]');
+    const received = row.querySelector('[data-cash-received]');
+    const receivedCents = managerCurrencyCents(received.value);
+    const allocatedCents = managerCurrencyCents(amount.value);
+    cashFields.hidden = !isCash;
+    received.required = isCash;
+    received.setCustomValidity(isCash && (receivedCents === null || allocatedCents === null || receivedCents < allocatedCents)
+      ? 'Informe um valor recebido igual ou maior que o valor pago em dinheiro.'
+      : '');
+    const hint = row.querySelector('[data-cash-change]');
+    if (!isCash || receivedCents === null || allocatedCents === null) {
+      hint.textContent = '';
+      hint.classList.remove('error');
+    } else {
+      const difference = receivedCents - allocatedCents;
+      hint.textContent = `Troco: ${formatManagerCashierMoney(difference / 100)}`;
+      hint.classList.toggle('error', difference < 0);
+    }
+  }
+  const total = panel.querySelector('.manager-checkout-total strong');
+  const submit = panel.querySelector('.manager-checkout-submit');
+  const notice = panel.querySelector('#managerSelectionNotice');
+  if (total) total.textContent = formatManagerCashierMoney(managerSelectedSubtotal());
+  if (submit) submit.disabled = managerCheckoutSubmitting || !managerCanCloseSelection();
+  if (notice) {
+    const blocked = (managerCheckoutDetail?.itens || []).filter((item) =>
+      managerCheckoutSelectedItemIds.has(Number(item.pedido_item_id)) && item.status !== 'entregue').length;
+    notice.hidden = blocked === 0;
+    notice.textContent = blocked
+      ? `${blocked} item(ns) selecionado(s) ainda não foram entregues. Desmarque-os ou aguarde a entrega.`
+      : '';
+  }
 }
 
 async function abrirCaixaMesa(mesaId) {
@@ -127,6 +276,10 @@ async function abrirCaixaMesa(mesaId) {
   if (saved) {
     try {
       managerCheckoutPending = JSON.parse(saved);
+      managerCheckoutPending.body.pagamentos = (managerCheckoutPending.body.pagamentos || []).map((payment) =>
+        payment.forma_pagamento === 'dinheiro' && payment.valor_recebido === undefined
+          ? { ...payment, valor_recebido: payment.valor }
+          : payment);
     } catch (error) {
       sessionStorage.removeItem(managerCheckoutStorageKey(managerCheckoutMesaId));
       console.error('Fechamento pendente inválido:', error);
@@ -140,6 +293,9 @@ async function abrirCaixaMesa(mesaId) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || `Falha ao carregar o caixa (${response.status})`);
     managerCheckoutDetail = data;
+    managerCheckoutSelectedItemIds = new Set(managerCheckoutPending?.body.item_ids
+      ? managerCheckoutPending.body.item_ids.map(Number)
+      : data.itens.map((item) => Number(item.pedido_item_id)));
     renderManagerCheckout();
   } catch (error) {
     panel.innerHTML = `<div class="loading error">${escapeManagerCashierHtml(error.message)}</div><button class="btn-voltar" type="button" onclick="abrirMesa(mesaSelecionada)">Voltar à mesa</button>`;
@@ -150,19 +306,25 @@ function readManagerCheckoutBody() {
   const panel = document.getElementById('managerPaymentRows');
   return {
     mesa_id: managerCheckoutMesaId,
-    pagamentos: [...panel.querySelectorAll('.manager-payment-row')].map((row) => ({
-      forma_pagamento: row.querySelector('[data-payment-method]').value,
-      valor: Number(row.querySelector('[data-payment-amount]').value)
-    })),
+    item_ids: [...managerCheckoutSelectedItemIds].sort((a, b) => a - b),
+    pagamentos: [...panel.querySelectorAll('.manager-payment-row')].map((row) => {
+      const method = row.querySelector('[data-payment-method]').value;
+      const payment = {
+        forma_pagamento: method,
+        valor: Number(row.querySelector('[data-payment-amount]').value)
+      };
+      if (method === 'dinheiro') payment.valor_recebido = Number(row.querySelector('[data-cash-received]').value);
+      return payment;
+    }),
     desconto: Number(document.getElementById('managerDiscount').value || 0)
   };
 }
 
 async function submitManagerCheckout(event) {
   event.preventDefault();
-  if (managerCheckoutSubmitting || !managerCheckoutDetail?.pode_fechar) return;
+  if (managerCheckoutSubmitting || (!managerCheckoutPending && !managerCanCloseSelection())) return;
 
-  const body = readManagerCheckoutBody();
+  const body = managerCheckoutPending?.body || readManagerCheckoutBody();
   if (managerCheckoutPending && JSON.stringify(managerCheckoutPending.body) !== JSON.stringify(body)) {
     renderManagerCheckoutMessage('Há uma tentativa sem confirmação. Reenvie os mesmos pagamentos e desconto antes de alterá-los.', 'error');
     return;
@@ -195,9 +357,8 @@ async function submitManagerCheckout(event) {
       await window.atualizarMesaAposFechamento(closedMesaId);
     }
     const panel = document.getElementById('painel');
-    const summary = result.closed === false
-      ? result.message
-      : `Conta fechada. Total registrado: ${formatManagerCashierMoney(result.total)}.`;
+    const change = (result.pagamentos || []).reduce((sum, payment) => sum + Number(payment.troco || 0), 0);
+    const summary = `${result.message}. Total registrado: ${formatManagerCashierMoney(result.total)}.${change > 0 ? ` Troco: ${formatManagerCashierMoney(change)}.` : ''}`;
     panel.insertAdjacentHTML('afterbegin', `<div class="notice success">${escapeManagerCashierHtml(summary)}</div>`);
   } catch (error) {
     if (Number.isInteger(error.status) && error.status >= 400 && error.status < 500) {
