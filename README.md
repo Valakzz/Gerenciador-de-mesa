@@ -43,7 +43,21 @@ O sistema permite que atendentes controlem mesas, adicionem pedidos, visualizem 
 - Salva pedidos no histórico
 - Registra forma de pagamento
 - Aplica descontos
-- Limpa a mesa automaticamente
+- Divide o pagamento entre formas e permite fechar quantidades selecionadas
+- Persiste pagamentos parciais no histórico, mantendo o saldo não pago em aberto
+- Registra dinheiro recebido e troco separadamente do valor aplicado à conta
+- Libera a mesa após todas as unidades terem sido pagas ou canceladas
+
+### 🔔 **Notificações**
+- Atualiza cozinha, pedidos do garçom, mesas e caixa automaticamente por consulta periódica à API.
+- Persiste eventos de pedido recebido e pedido pronto no PostgreSQL, com avisos visuais sem recarregar a página.
+- O botão **Ativar som** habilita alertas sonoros após a interação exigida pelos navegadores. Se áudio não estiver disponível, os avisos visuais continuam ativos.
+- Agrupa produtos idênticos e permite cancelar unidades sem apagar unidades já pagas.
+
+### 📦 **Relatórios e estoque**
+- O caixa apresenta fechamentos diários por data, totais por forma de pagamento, descontos, garçons e valores recebidos/troco.
+- A tela `/estoque` permite que administradores cadastrem insumos, consultem saldos mínimos, registrem entradas, saídas e ajustes, e consultem o histórico.
+- O estoque é controlado manualmente. Não há baixa automática por venda, pois o sistema não mantém receitas nem vínculos entre produtos e insumos.
 
 ---
 
@@ -72,12 +86,13 @@ O sistema permite que atendentes controlem mesas, adicionem pedidos, visualizem 
 |--------|-----------|
 | `categorias` | Categorias dos produtos (ex: Petiscos, Refeições) |
 | `comidas` | Produtos do cardápio |
-| `acompanhamentos` | Itens extras/opcionais |
 | `mesas` | Mesas do restaurante |
-| `pedidos` | Pedidos ativos por mesa |
-| `pedidos_acompanhamentos` | Relação pedido x acompanhamento |
-| `historico_pedidos` | Pedidos finalizados |
-| `historico_itens` | Itens do histórico |
+| `pedidos` | Cabeçalhos de pedidos ativos, vinculados a uma mesa e a um garçom |
+| `pedido_itens` | Produtos, quantidades, preço congelado e status de preparo |
+| `historico_pedidos` / `historico_itens` | Fechamentos e unidades efetivamente pagas |
+| `pagamentos_declarados` | Pagamentos aplicados, dinheiro recebido e troco |
+| `itens_estoque` / `movimentacoes_estoque` | Saldo manual de insumos e trilha de movimentações |
+| `pedidos_notificacoes` | Eventos persistidos de pedido recebido e pronto |
 
 ---
 
@@ -149,6 +164,44 @@ PORT=8080
 ### **6. Preparar o esquema**
 `database/schema.sql` é um esquema-base proposto para uma base PostgreSQL nova e vazia, não uma migration do banco legado. Confirme o ambiente e mantenha backup antes de qualquer uso; não o execute sobre uma base que contenha dados.
 
+Em uma base existente, faça backup e aplique somente as migrations ainda não aplicadas antes de atualizar o backend. Para notificações e estoque/unidades canceladas, use:
+
+```text
+database/pedidos-notificacoes.sql
+database/estoque-migration.sql
+```
+
+Para aplicá-las em uma base local existente, a partir da raiz do projeto, use as mesmas credenciais e o mesmo banco definidos no `.env`:
+
+```bash
+psql -h localhost -p 5432 -U postgres -d restaurante -v ON_ERROR_STOP=1 -f database/pedidos-notificacoes.sql
+psql -h localhost -p 5432 -U postgres -d restaurante -v ON_ERROR_STOP=1 -f database/estoque-migration.sql
+```
+
+Substitua host, usuário, porta e banco conforme o `.env`. O PostgreSQL solicitará a senha do usuário. `ON_ERROR_STOP=1` interrompe a execução se houver erro; não use `schema.sql` para corrigir uma base existente. Depois das migrations, reinicie o servidor.
+
+Confirme que a base ativa recebeu ambas as alterações:
+
+```sql
+SELECT to_regclass('public.pedidos_notificacoes');
+SELECT column_name
+FROM information_schema.columns
+WHERE table_schema = 'public'
+  AND table_name = 'pedido_itens'
+  AND column_name = 'quantidade_cancelada';
+```
+
+Conforme o histórico da instalação, também podem ser necessárias:
+
+```text
+database/garcom-nickname-migration.sql
+database/mesa-status-e-troco-migration.sql
+database/pedidos-idempotencia.sql
+database/caixa-fechamentos.sql
+```
+
+Consulte [DOCUMENTACAO_PRIVADA.md](DOCUMENTACAO_PRIVADA.md) para o esquema, permissões, rotas e fluxos operacionais. `database/schema.sql` e `database/Restaurante_gerenciadorDeMesas.sql` são esquemas-base para uma base nova e vazia; não são migrations do banco legado.
+
 ### **7. Iniciar o servidor**
 ```bash
 npm start
@@ -172,11 +225,36 @@ Abra o navegador e acesse: `http://localhost:8080`
 | DELETE | `/mesas/:id` | Remove uma mesa |
 | POST | `/pedidos` | Cria um novo pedido |
 | GET | `/pedidos/:mesaId` | Lista pedidos de uma mesa |
+| GET | `/pedidos/meus` | Lista os pedidos do garçom autenticado |
+| GET | `/pedidos/ativos` | Lista itens ativos para a cozinha |
+| GET | `/pedidos/notificacoes` | Consulta notificações de pedidos com cursor autenticado |
 | PUT | `/pedidos/:id` | Atualiza quantidade do pedido |
 | DELETE | `/pedidos/:id` | Remove um pedido |
 | POST | `/pedidos/fechar` | Fecha a conta da mesa |
+| GET | `/caixa/contas` | Lista contas abertas para administração |
+| GET | `/caixa/contas/:mesaId` | Consulta itens, quantidades restantes e totais |
+| GET | `/caixa/relatorio?data=AAAA-MM-DD` | Consulta fechamentos e totais por data |
+| GET/POST | `/estoque` | Lista/cadastra itens (admin) |
+| PUT | `/estoque/:id` | Atualiza dados de um item (admin) |
+| POST | `/estoque/:id/movimentacoes` | Registra entrada, saída ou ajuste (admin) |
+| GET | `/estoque/:id/movimentacoes` | Consulta movimentações (admin) |
+| POST | `/estoque/:id/inativar` | Inativa item sem apagar o histórico (admin) |
 
 ---
+
+## Testes
+
+Execute os testes unitários com:
+
+```bash
+npm test
+```
+
+Os fluxos de integração PostgreSQL exigem uma base descartável cujo nome comece por `gerenciador_mesas_test_` ou `gm_test_`:
+
+```bash
+TEST_DATABASE_URL=postgres://... npm run test:postgres
+```
 
 ## 🎯 Funcionalidades em Destaque
 

@@ -130,9 +130,9 @@ async function setMesaStatusFromOpenOrders(client, mesaId) {
         WHERE p.mesa_id = $1
         AND p.status = 'aberto'
         AND pi.status_preparo <> 'cancelado'
-        AND NOT EXISTS (
-            SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
-        )
+        AND pi.quantidade - pi.quantidade_cancelada - COALESCE((
+            SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+        ), 0) > 0
         ) AS ocupada
     `, [mesaId]);
     const status = active.rows[0].ocupada ? "ocupada" : "livre";
@@ -148,9 +148,9 @@ async function finalizeOrderIfNoOpenItems(client, orderId) {
         SELECT EXISTS (
             SELECT 1 FROM pedido_itens pi
             WHERE pi.pedido_id = $1 AND pi.status_preparo <> 'cancelado'
-              AND NOT EXISTS (
-                  SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
-              )
+              AND pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                  SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+              ), 0) > 0
         ) AS has_open_items
     `, [orderId]);
     if (openItems.rows[0].has_open_items) return null;
@@ -193,15 +193,18 @@ async function getItemViewRows(queryable, { mesaId, activeOnly = false, kitchenO
     }
     if (activeOnly || kitchenOnly) {
         filters.push(`p.status = 'aberto' AND pi.status_preparo <> 'cancelado'
-            AND NOT EXISTS (
-                SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
-            )`);
+            AND pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+            ), 0) > 0`);
     }
     const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
     const result = await queryable.query(`
         SELECT pi.id, pi.id AS pedido_id, p.id AS pedido_cabecalho_id,
         p.mesa_id, m.numero AS mesa_numero, pi.comida_id,
-        pi.produto_nome_snapshot AS comida_nome, pi.quantidade,
+        pi.produto_nome_snapshot AS comida_nome,
+        pi.quantidade - pi.quantidade_cancelada - COALESCE((
+            SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+        ), 0) AS quantidade,
         pi.preco_unitario_snapshot AS preco_unitario, pi.observacao,
         pi.status_preparo AS status, pi.criado_em, p.status AS pedido_status,
         cat.nome AS categoria_nome
@@ -267,18 +270,22 @@ export async function listarMesas(request, response) {
         const result = await database.query(`
             WITH activity AS (
                 SELECT p.mesa_id,
-                       COUNT(pi.id) FILTER (WHERE NOT EXISTS (
-                           SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
-                       ))::int AS item_count,
-                       COALESCE(SUM(pi.preco_unitario_snapshot * pi.quantidade)
-                           FILTER (WHERE NOT EXISTS (
-                               SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
-                           )), 0)::numeric(12, 2) AS total,
-                       MAX(p.criado_em) AS ultimo_pedido,
+                       COALESCE(SUM(pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                           SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                       ), 0)), 0)::int AS item_count,
+                       COALESCE(SUM(pi.preco_unitario_snapshot * (
+                           pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                               SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                           ), 0)
+                       )), 0)::numeric(12, 2) AS total,
+                       MAX(p.criado_em) FILTER (WHERE pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                           SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                       ), 0) > 0) AS ultimo_pedido,
                        BOOL_OR(EXISTS (
                            SELECT 1 FROM pedido_itens paid_item
                            JOIN historico_itens hi ON hi.pedido_item_id = paid_item.id
                            WHERE paid_item.pedido_id = p.id
+                             AND EXISTS (SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = paid_item.id)
                        )) AS fechamento_parcial
                 FROM pedidos p
                 JOIN pedido_itens pi ON pi.pedido_id = p.id
@@ -339,9 +346,9 @@ export async function marcarContaImpressa(request, response) {
             WHERE p.mesa_id = $1 AND p.status = 'aberto'
               AND pi.id = ANY($2::bigint[])
               AND pi.status_preparo <> 'cancelado'
-              AND NOT EXISTS (
-                  SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
-              )
+              AND pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                  SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+              ), 0) > 0
             FOR UPDATE OF p, pi
         `, [mesaId, itemIds]);
         if (matchingItems.rows.length !== itemIds.length) {
@@ -431,11 +438,20 @@ export async function criarPedido(request, response) {
         if (!Array.isArray(rawItems) || rawItems.length < 1 || rawItems.length > 50) {
             throw httpError("Informe de 1 a 50 itens no pedido", 400);
         }
-        const items = rawItems.map((item) => ({
+        const normalizedItems = rawItems.map((item) => ({
             comidaId: parsePositiveInteger(item?.comida_id, "comida_id"),
             quantidade: parsePositiveInteger(item?.quantidade, "quantidade"),
             observacao: normalizeObservation(item?.observacao)
         }));
+        const groupedItems = new Map();
+        for (const item of normalizedItems) {
+            const key = JSON.stringify([item.comidaId, item.observacao]);
+            const existing = groupedItems.get(key);
+            const combinedQuantity = (existing?.quantidade || 0) + item.quantidade;
+            if (!Number.isSafeInteger(combinedQuantity)) throw httpError("A quantidade total do produto excede o limite permitido", 400);
+            groupedItems.set(key, { ...item, quantidade: combinedQuantity });
+        }
+        const items = [...groupedItems.values()];
         const requestNickname = request.get("X-Waiter-Nickname");
         const nickname = request.auth.role === "garcom"
             ? normalizeWaiterNickname(requestNickname || request.body?.garcom_nickname)
@@ -529,6 +545,14 @@ export async function criarPedido(request, response) {
                 criado_em: row.criado_em
             });
         }
+        if (createdItems.some((item) => item.status === "pendente")) {
+            await client.query(`
+                INSERT INTO pedidos_notificacoes
+                    (tipo, pedido_id, mesa_numero, garcom_nickname)
+                VALUES ('pedido_recebido', $1, $2, $3)
+                ON CONFLICT (tipo, pedido_id) DO NOTHING
+            `, [pedido.id, mesa.numero, nickname]);
+        }
         await client.query("UPDATE mesas SET status = 'ocupada' WHERE id = $1", [mesaId]);
         const resultBody = { message: "Pedido registrado", pedido: { id: pedido.id, mesa_id: mesaId }, pedidos: createdItems, replayed: false };
         await client.query("UPDATE pedidos_requisicoes SET resposta = $1::jsonb WHERE chave = $2", [JSON.stringify(resultBody), key]);
@@ -552,6 +576,53 @@ export async function listarPedidosAtivos(request, response) {
     }
 }
 
+export async function listarNotificacoesPedidos(request, response) {
+    try {
+        const cursor = request.query.cursor;
+        if (cursor !== undefined && (typeof cursor !== "string"
+            || !/^\d{1,19}$/.test(cursor) || BigInt(cursor) > 9223372036854775807n)) {
+            throw httpError("Cursor de notificações inválido", 400);
+        }
+        const nickname = request.auth.role === "garcom"
+            ? normalizeWaiterNickname(request.get("X-Waiter-Nickname"))
+            : null;
+        if (cursor === undefined) {
+            const result = await database.query(
+                "SELECT COALESCE(MAX(id), 0)::text AS cursor FROM pedidos_notificacoes"
+            );
+            return response.status(200).json({ cursor: result.rows[0].cursor, events: [] });
+        }
+
+        const result = await database.query(`
+            WITH batch AS (
+                SELECT id, tipo, pedido_id, mesa_numero, garcom_nickname
+                FROM pedidos_notificacoes
+                WHERE id > $1
+                ORDER BY id
+                LIMIT 100
+            )
+            SELECT COALESCE((SELECT MAX(id)::text FROM batch), $1::text) AS cursor,
+                   COALESCE((
+                       SELECT json_agg(json_build_object(
+                           'id', visible.id::text,
+                           'tipo', visible.tipo,
+                           'pedido_id', visible.pedido_id::text,
+                           'mesa_numero', visible.mesa_numero
+                       ) ORDER BY visible.id)
+                       FROM batch AS visible
+                       WHERE (
+                           ($2 IN ('cozinha', 'admin') AND visible.tipo = 'pedido_recebido')
+                           OR ($2 = 'garcom' AND visible.tipo = 'pedido_pronto'
+                               AND visible.garcom_nickname = $3)
+                       )
+                   ), '[]'::json) AS events
+        `, [cursor, request.auth.role, nickname]);
+        return response.status(200).json(result.rows[0]);
+    } catch (error) {
+        return respondError(response, error, "Não foi possível carregar as notificações");
+    }
+}
+
 export async function listarPedidos(request, response) {
     try {
         const mesaId = parsePositiveInteger(request.params.mesaId, "mesaId");
@@ -568,7 +639,10 @@ export async function listarMeusPedidos(request, response) {
         const result = await database.query(`
             SELECT pi.id, pi.id AS pedido_id, p.id AS pedido_cabecalho_id,
                    p.mesa_id, m.numero AS mesa_numero, pi.comida_id,
-                   pi.produto_nome_snapshot AS comida_nome, pi.quantidade,
+                   pi.produto_nome_snapshot AS comida_nome,
+                   pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                       SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                   ), 0) AS quantidade,
                    pi.preco_unitario_snapshot AS preco_unitario, pi.observacao,
                    pi.status_preparo AS status, p.criado_em, p.garcom_nickname,
                    p.status AS pedido_status
@@ -580,6 +654,9 @@ export async function listarMeusPedidos(request, response) {
                 OR (p.garcom_nickname = 'Administração' AND p.status = 'aberto')
             )
               AND pi.status_preparo <> 'cancelado'
+              AND pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                  SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+              ), 0) > 0
             ORDER BY p.criado_em DESC, p.id DESC, pi.id
         `, [nickname]);
         return response.status(200).json(result.rows);
@@ -604,11 +681,6 @@ async function lockItemAndMesa(client, itemId) {
         FOR UPDATE OF p, pi
     `, [itemId]);
     if (!itemResult.rows[0]) throw httpError("Item do pedido não encontrado", 404);
-    const settledItem = await client.query(
-        "SELECT EXISTS (SELECT 1 FROM historico_itens WHERE pedido_item_id = $1) AS fechado",
-        [itemId]
-    );
-    if (settledItem.rows[0].fechado) throw httpError("Este item já foi pago e não pode ser alterado", 409);
     return { mesaId, item: itemResult.rows[0] };
 }
 
@@ -648,6 +720,15 @@ export async function atualizarPedido(request, response) {
         if (quantity !== null && (item.status_preparo !== "pendente" || item.cancelado_em)) {
             throw httpError("Só é possível alterar a quantidade de um item pendente", 409);
         }
+        if (quantity !== null) {
+            const paidResult = await client.query(
+                "SELECT COALESCE(SUM(quantidade), 0)::int AS quantidade_paga FROM historico_itens WHERE pedido_item_id = $1",
+                [itemId]
+            );
+            if (quantity < Number(item.quantidade_cancelada) + Number(paidResult.rows[0].quantidade_paga)) {
+                throw httpError("A quantidade não pode ficar abaixo das unidades pagas ou canceladas", 409);
+            }
+        }
         const values = [];
         const updates = [];
         if (quantity !== null) { values.push(quantity); updates.push(`quantidade = $${values.length}`); }
@@ -664,6 +745,17 @@ export async function atualizarPedido(request, response) {
             `UPDATE pedido_itens SET ${updates.join(", ")} WHERE id = $${values.length} RETURNING *`,
             values
         );
+        if (nextStatus === "pronto" && item.status_preparo !== "pronto") {
+            await client.query(`
+                INSERT INTO pedidos_notificacoes
+                    (tipo, pedido_id, pedido_item_id, mesa_numero, garcom_nickname)
+                SELECT 'pedido_pronto', p.id, $1, m.numero, p.garcom_nickname
+                FROM pedidos p
+                JOIN mesas m ON m.id = p.mesa_id
+                WHERE p.id = $2
+                ON CONFLICT (tipo, pedido_id) DO NOTHING
+            `, [itemId, item.pedido_id]);
+        }
         if (nextStatus === "cancelado") await finalizeOrderIfNoOpenItems(client, item.pedido_id);
         await setMesaStatusFromOpenOrders(client, mesaId);
         await client.query("COMMIT");
@@ -685,6 +777,9 @@ export async function deletarPedido(request, response) {
             throw httpError("Seu perfil não pode cancelar itens", 403);
         }
         const itemId = parsePositiveInteger(request.params.id, "id");
+        const requestedQuantity = request.body?.quantidade === undefined
+            ? null
+            : parsePositiveInteger(request.body.quantidade, "quantidade");
         await client.query("BEGIN");
         transactionStarted = true;
         const { mesaId, item } = await lockItemAndMesa(client, itemId);
@@ -693,15 +788,35 @@ export async function deletarPedido(request, response) {
         if (item.status_preparo === "entregue" && request.auth?.role !== "admin") {
             throw httpError("Não é possível cancelar um item já entregue", 409);
         }
+        const paidResult = await client.query(
+            "SELECT COALESCE(SUM(quantidade), 0)::int AS quantidade_paga FROM historico_itens WHERE pedido_item_id = $1",
+            [itemId]
+        );
+        const remainingQuantity = Number(item.quantidade) - Number(item.quantidade_cancelada)
+            - Number(paidResult.rows[0].quantidade_paga);
+        if (remainingQuantity <= 0) throw httpError("Não há unidades pendentes para cancelar", 409);
+        const cancelQuantity = requestedQuantity ?? remainingQuantity;
+        if (cancelQuantity > remainingQuantity) {
+            throw httpError("A quantidade excede as unidades ainda não pagas", 409);
+        }
+        const cancelsAllRemaining = cancelQuantity === remainingQuantity;
         const updated = await client.query(`
-            UPDATE pedido_itens SET status_preparo = 'cancelado', cancelado_em = CURRENT_TIMESTAMP
+            UPDATE pedido_itens
+            SET quantidade_cancelada = quantidade_cancelada + $2,
+                status_preparo = CASE WHEN $3 THEN 'cancelado' ELSE status_preparo END,
+                cancelado_em = CASE WHEN $3 THEN CURRENT_TIMESTAMP ELSE cancelado_em END
             WHERE id = $1 RETURNING *
-        `, [itemId]);
-        await finalizeOrderIfNoOpenItems(client, item.pedido_id);
+        `, [itemId, cancelQuantity, cancelsAllRemaining]);
+        if (cancelsAllRemaining) await finalizeOrderIfNoOpenItems(client, item.pedido_id);
         const mesaStatus = await setMesaStatusFromOpenOrders(client, mesaId);
         await client.query("COMMIT");
         transactionStarted = false;
-        return response.status(200).json({ message: "Item cancelado", item: updated.rows[0], mesa_status: mesaStatus });
+        return response.status(200).json({
+            message: cancelQuantity === 1 ? "Uma unidade cancelada" : `${cancelQuantity} unidades canceladas`,
+            item: updated.rows[0],
+            quantidade_cancelada_agora: cancelQuantity,
+            mesa_status: mesaStatus
+        });
     } catch (error) {
         await rollback(client, transactionStarted, "cancelamento de item");
         return respondError(response, error, "Não foi possível cancelar o item");
@@ -718,19 +833,25 @@ export async function listarContasAbertas(request, response) {
     try {
         const result = await database.query(`
             SELECT m.id AS mesa_id, m.numero AS mesa_numero, m.status AS mesa_status,
-                   COUNT(pi.id) FILTER (WHERE pi.status_preparo <> 'cancelado'
-                       AND NOT EXISTS (SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id))::int AS itens,
+                   COALESCE(SUM(pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                       SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                   ), 0)) FILTER (WHERE pi.status_preparo <> 'cancelado'), 0)::int AS itens,
                    COUNT(pi.id) FILTER (WHERE pi.status_preparo NOT IN ('cancelado', 'entregue')
-                       AND NOT EXISTS (SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id))::int AS itens_bloqueando_fechamento,
-                   COALESCE(SUM(pi.preco_unitario_snapshot * pi.quantidade)
-                       FILTER (WHERE pi.status_preparo = 'entregue'
-                           AND NOT EXISTS (SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id)), 0)::numeric(12,2) AS total
+                       AND pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                           SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                       ), 0) > 0)::int AS itens_bloqueando_fechamento,
+                   COALESCE(SUM(pi.preco_unitario_snapshot * (
+                       pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                           SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                       ), 0)
+                   )) FILTER (WHERE pi.status_preparo = 'entregue'), 0)::numeric(12,2) AS total
             FROM mesas m
             JOIN pedidos p ON p.mesa_id = m.id AND p.status = 'aberto'
             JOIN pedido_itens pi ON pi.pedido_id = p.id
             GROUP BY m.id, m.numero, m.status
-            HAVING COUNT(pi.id) FILTER (WHERE pi.status_preparo <> 'cancelado'
-                AND NOT EXISTS (SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id)) > 0
+            HAVING SUM(pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+            ), 0)) FILTER (WHERE pi.status_preparo <> 'cancelado') > 0
             ORDER BY m.numero
         `);
         return response.status(200).json(result.rows.map((row) => ({
@@ -751,16 +872,26 @@ export async function detalharConta(request, response) {
         const result = await database.query(`
             SELECT p.id AS pedido_cabecalho_id, pi.id AS pedido_item_id,
                    pi.comida_id, pi.produto_nome_snapshot AS produto,
-                   pi.quantidade, pi.preco_unitario_snapshot AS preco_unitario,
-                   pi.preco_unitario_snapshot * pi.quantidade AS subtotal,
+                   pi.quantidade AS quantidade_original,
+                   pi.quantidade_cancelada,
+                   COALESCE((SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id), 0)::int AS quantidade_paga,
+                   pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                       SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                   ), 0) AS quantidade,
+                   pi.preco_unitario_snapshot AS preco_unitario,
+                   pi.preco_unitario_snapshot * (
+                       pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                           SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                       ), 0)
+                   ) AS subtotal,
                    pi.observacao, pi.status_preparo AS status, pi.criado_em,
                    CASE WHEN $2::boolean THEN p.garcom_nickname END AS garcom_nickname
             FROM pedidos p JOIN pedido_itens pi ON pi.pedido_id = p.id
             WHERE p.mesa_id = $1 AND p.status = 'aberto'
               AND pi.status_preparo <> 'cancelado'
-              AND NOT EXISTS (
-                  SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
-              )
+              AND pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                  SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+              ), 0) > 0
             ORDER BY p.criado_em, p.id, pi.id
         `, [mesaId, request.auth?.role === "admin"]);
         if (!result.rows.length) throw httpError("Conta aberta não encontrada", 404);
@@ -789,6 +920,17 @@ export async function detalharConta(request, response) {
 
 export async function listarRelatorioCaixa(request, response) {
     try {
+        let reportDate = request.query.data;
+        if (reportDate === undefined) {
+            const currentDate = await database.query("SELECT CURRENT_DATE::text AS today");
+            reportDate = currentDate.rows[0].today;
+        }
+        const parsedReportDate = typeof reportDate === "string" ? new Date(`${reportDate}T00:00:00.000Z`) : null;
+        if (typeof reportDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(reportDate)
+            || Number.isNaN(parsedReportDate?.getTime())
+            || parsedReportDate.toISOString().slice(0, 10) !== reportDate) {
+            throw httpError("Informe uma data válida no formato AAAA-MM-DD", 400);
+        }
         const [historyResult, cashResult] = await Promise.all([
             database.query(`
                 SELECT h.id, h.numero_mesa_snapshot AS mesa_numero,
@@ -811,16 +953,34 @@ export async function listarRelatorioCaixa(request, response) {
                            WHERE hi.historico_id = h.id
                        ), '[]'::json) AS garcons
                 FROM historico_pedidos h
+                WHERE h.criado_em >= $1::date
+                  AND h.criado_em < $1::date + INTERVAL '1 day'
                 ORDER BY h.criado_em DESC, h.id DESC
-            `),
+            `, [reportDate]),
             database.query(`
                 SELECT COALESCE(SUM(valor), 0)::numeric(12, 2) AS total_dinheiro
-                FROM pagamentos_declarados
-                WHERE forma_pagamento = 'dinheiro'
-            `)
+                FROM pagamentos_declarados pd
+                JOIN historico_pedidos h ON h.id = pd.historico_id
+                WHERE pd.forma_pagamento = 'dinheiro'
+                  AND h.criado_em >= $1::date
+                  AND h.criado_em < $1::date + INTERVAL '1 day'
+            `, [reportDate])
         ]);
+        const paymentTotals = await database.query(`
+            SELECT pd.forma_pagamento, COALESCE(SUM(pd.valor), 0)::numeric(12, 2) AS total
+            FROM pagamentos_declarados pd
+            JOIN historico_pedidos h ON h.id = pd.historico_id
+            WHERE h.criado_em >= $1::date AND h.criado_em < $1::date + INTERVAL '1 day'
+            GROUP BY pd.forma_pagamento ORDER BY pd.forma_pagamento
+        `, [reportDate]);
         return response.status(200).json({
+            data: reportDate,
             total_dinheiro: Number(cashResult.rows[0].total_dinheiro),
+            total_geral: historyResult.rows.reduce((sum, row) => sum + Number(row.total), 0),
+            totais_por_forma: paymentTotals.rows.map((row) => ({
+                forma_pagamento: row.forma_pagamento,
+                total: Number(row.total)
+            })),
             fechamentos: historyResult.rows.map((row) => ({
                 ...row,
                 subtotal: Number(row.subtotal),
@@ -872,15 +1032,39 @@ export async function fecharConta(request, response) {
         const discountCents = parseCurrencyCents(request.body?.desconto ?? 0, "Desconto");
         const payments = normalizePayments(request.body?.pagamentos);
         const requestedItemIds = request.body?.item_ids;
+        const requestedQuantities = request.body?.item_quantities;
         if (requestedItemIds !== undefined && (!Array.isArray(requestedItemIds) || !requestedItemIds.length)) {
             throw httpError("Selecione ao menos um item para fechar", 400);
         }
-        const itemIds = requestedItemIds === undefined
+        if (requestedQuantities !== undefined && (!requestedQuantities || typeof requestedQuantities !== "object"
+            || Array.isArray(requestedQuantities))) {
+            throw httpError("Informe quantidades válidas para os itens selecionados", 400);
+        }
+        const quantityEntries = requestedQuantities === undefined ? [] : Object.entries(requestedQuantities)
+            .map(([id, quantity]) => [parsePositiveInteger(id, "item_quantities"), parsePositiveInteger(quantity, "item_quantities")]);
+        if (requestedQuantities !== undefined && !quantityEntries.length) {
+            throw httpError("Selecione ao menos uma unidade para fechar", 400);
+        }
+        if (new Set(quantityEntries.map(([id]) => id)).size !== quantityEntries.length) {
+            throw httpError("A seleção contém itens duplicados", 400);
+        }
+        const quantitiesByItem = new Map(quantityEntries);
+        const requestedIds = requestedItemIds === undefined
+            ? quantityEntries.map(([id]) => id)
+            : requestedItemIds.map((id) => parsePositiveInteger(id, "item_ids"));
+        const itemIds = requestedItemIds === undefined && requestedQuantities === undefined
             ? null
-            : [...new Set(requestedItemIds.map((id) => parsePositiveInteger(id, "item_ids")))].sort((a, b) => a - b);
-        if (itemIds && itemIds.length !== requestedItemIds.length) {
+            : [...new Set(requestedIds)].sort((a, b) => a - b);
+        if (itemIds && requestedItemIds && itemIds.length !== requestedItemIds.length) {
             throw httpError("A lista de itens selecionados contém duplicatas", 400);
         }
+        if (quantitiesByItem.size && itemIds?.some((id) => !quantitiesByItem.has(id))) {
+            throw httpError("Informe a quantidade para cada item selecionado", 400);
+        }
+        if (itemIds && [...quantitiesByItem.keys()].some((id) => !itemIds.includes(id))) {
+            throw httpError("A seleção contém quantidades para itens não selecionados", 400);
+        }
+        if (!itemIds && quantitiesByItem.size) throw httpError("Selecione itens para fechar", 400);
         const key = String(request.get("Idempotency-Key") || "").trim();
         if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)) {
             throw httpError("Idempotency-Key UUID é obrigatório", 400);
@@ -891,6 +1075,7 @@ export async function fecharConta(request, response) {
             pagamentos: payments
         };
         if (itemIds) closeIdentity.item_ids = itemIds;
+        if (quantitiesByItem.size) closeIdentity.item_quantities = [...quantitiesByItem.entries()];
         const fingerprint = createHash("sha256").update(JSON.stringify(closeIdentity)).digest("hex");
 
         await client.query("BEGIN");
@@ -920,13 +1105,17 @@ export async function fecharConta(request, response) {
         if (!orderResult.rows.length) throw httpError("Nenhum pedido aberto para fechar", 409);
         const orderIds = orderResult.rows.map((row) => row.id);
         const itemResult = await client.query(`
-            SELECT pi.*, p.status AS pedido_status
+            SELECT pi.*, p.status AS pedido_status,
+                   COALESCE((SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id), 0)::int AS quantidade_paga,
+                   pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                       SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                   ), 0)::int AS quantidade_restante
             FROM pedido_itens pi JOIN pedidos p ON p.id = pi.pedido_id
             WHERE p.id = ANY($1::bigint[])
               AND pi.status_preparo <> 'cancelado'
-              AND NOT EXISTS (
-                  SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
-              )
+              AND pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                  SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+              ), 0) > 0
               AND ($2::bigint[] IS NULL OR pi.id = ANY($2::bigint[]))
             ORDER BY p.id, pi.id
             FOR UPDATE OF p, pi
@@ -934,7 +1123,13 @@ export async function fecharConta(request, response) {
         if (itemIds && itemResult.rows.length !== itemIds.length) {
             throw httpError("Um ou mais itens selecionados não pertencem à conta aberta", 409);
         }
-        const nonCancelled = itemResult.rows;
+        const nonCancelled = itemResult.rows.map((item) => {
+            const closeQuantity = quantitiesByItem.get(Number(item.id)) ?? Number(item.quantidade_restante);
+            if (closeQuantity > Number(item.quantidade_restante)) {
+                throw httpError(`A quantidade selecionada do item ${item.id} excede as unidades pendentes`, 409);
+            }
+            return { ...item, quantidade_fechamento: closeQuantity };
+        });
         if (!nonCancelled.length) {
             if (itemIds) throw httpError("Selecione ao menos um item ainda aberto para fechar", 409);
             const finalizedOrders = [];
@@ -962,7 +1157,7 @@ export async function fecharConta(request, response) {
         }
 
         const subtotalCents = nonCancelled.reduce((sum, item) =>
-            sum + parseCurrencyCents(String(item.preco_unitario_snapshot), "Preço registrado", { allowZero: false }) * parsePositiveInteger(item.quantidade, "Quantidade registrada"), 0);
+            sum + parseCurrencyCents(String(item.preco_unitario_snapshot), "Preço registrado", { allowZero: false }) * item.quantidade_fechamento, 0);
         if (discountCents > subtotalCents) throw httpError("O desconto não pode exceder o subtotal", 400);
         const totalCents = subtotalCents - discountCents;
         const paidCents = payments.reduce((sum, payment) => sum + payment.valor_centavos, 0);
@@ -983,8 +1178,8 @@ export async function fecharConta(request, response) {
                 INSERT INTO historico_itens
                     (historico_id, pedido_item_id, produto_nome, quantidade, preco_unitario, subtotal, observacao)
                 VALUES ($1, $2, $3, $4, $5, $6, $7)
-            `, [history.id, item.id, item.produto_nome_snapshot, item.quantidade,
-                formatMoney(unitCents), formatMoney(unitCents * Number(item.quantidade)), item.observacao]);
+            `, [history.id, item.id, item.produto_nome_snapshot, item.quantidade_fechamento,
+                formatMoney(unitCents), formatMoney(unitCents * item.quantidade_fechamento), item.observacao]);
         }
         for (const payment of payments) {
             await client.query(`
@@ -1004,9 +1199,9 @@ export async function fecharConta(request, response) {
               AND NOT EXISTS (
                   SELECT 1 FROM pedido_itens pi
                   WHERE pi.pedido_id = p.id AND pi.status_preparo <> 'cancelado'
-                    AND NOT EXISTS (
-                        SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
-                    )
+                    AND pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                        SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                    ), 0) > 0
               )
         `, [history.id, orderIds]);
         await setMesaStatusFromOpenOrders(client, mesaId);
@@ -1016,9 +1211,9 @@ export async function fecharConta(request, response) {
                 JOIN pedido_itens pi ON pi.pedido_id = p.id
                 WHERE p.mesa_id = $1 AND p.status = 'aberto'
                   AND pi.status_preparo <> 'cancelado'
-                  AND NOT EXISTS (
-                      SELECT 1 FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
-                  )
+                  AND pi.quantidade - pi.quantidade_cancelada - COALESCE((
+                      SELECT SUM(hi.quantidade) FROM historico_itens hi WHERE hi.pedido_item_id = pi.id
+                  ), 0) > 0
             ) AS has_remaining_items
         `, [mesaId]);
         const hasRemainingItems = remainingResult.rows[0].has_remaining_items;

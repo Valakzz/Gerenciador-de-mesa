@@ -24,6 +24,9 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
   assert.equal(created.response.status, 201, JSON.stringify(created.body));
   const reportBefore = await app.json("/caixa/relatorio", { role: "admin" });
   assert.equal(reportBefore.response.status, 200);
+  assert.match(reportBefore.body.data, /^\d{4}-\d{2}-\d{2}$/);
+  const invalidReportDate = await app.json("/caixa/relatorio?data=2025-02-30", { role: "admin" });
+  assert.equal(invalidReportDate.response.status, 400);
 
   const closeBody = {
     mesa_id: Number(app.mesa.id),
@@ -238,6 +241,37 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
     });
     assert.equal(updated.response.status, 200, JSON.stringify(updated.body));
   }
+  const oneFoodUnitClose = await app.json("/pedidos/fechar", {
+    role: "admin",
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey() },
+    body: JSON.stringify({
+      mesa_id: Number(app.mesa.id),
+      item_ids: [Number(partialFood.id)],
+      item_quantities: { [partialFood.id]: 1 },
+      desconto: 0,
+      pagamentos: [{ forma_pagamento: "pix", valor: 18.5 }]
+    })
+  });
+  assert.equal(oneFoodUnitClose.response.status, 201, JSON.stringify(oneFoodUnitClose.body));
+  assert.equal(oneFoodUnitClose.body.closed, false);
+  const oneFoodUnitRemaining = await app.json(`/caixa/contas/${app.mesa.id}`, { role: "admin" });
+  assert.equal(oneFoodUnitRemaining.body.itens.length, 1);
+  assert.equal(Number(oneFoodUnitRemaining.body.itens[0].quantidade), 1);
+  assert.equal(oneFoodUnitRemaining.body.total, 18.5);
+  const overCloseQuantity = await app.json("/pedidos/fechar", {
+    role: "admin",
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey() },
+    body: JSON.stringify({
+      mesa_id: Number(app.mesa.id),
+      item_ids: [Number(partialFood.id)],
+      item_quantities: { [partialFood.id]: 2 },
+      desconto: 0,
+      pagamentos: [{ forma_pagamento: "pix", valor: 37 }]
+    })
+  });
+  assert.equal(overCloseQuantity.response.status, 409);
   const finalPartialClose = await app.json("/pedidos/fechar", {
     role: "admin",
     method: "POST",
@@ -245,8 +279,9 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
     body: JSON.stringify({
       mesa_id: Number(app.mesa.id),
       item_ids: [Number(partialFood.id)],
+      item_quantities: { [partialFood.id]: 1 },
       desconto: 0,
-      pagamentos: [{ forma_pagamento: "dinheiro", valor: 37 }]
+      pagamentos: [{ forma_pagamento: "dinheiro", valor: 18.5 }]
     })
   });
   assert.equal(finalPartialClose.response.status, 201, JSON.stringify(finalPartialClose.body));
@@ -261,14 +296,25 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
     body: JSON.stringify({
       mesa_id: Number(app.mesaCancelamento.id),
       garcom_nickname: "Nina",
-      itens: [{ comida_id: app.comida, quantidade: 1 }]
+      itens: [{ comida_id: app.comida, quantidade: 3 }]
     })
   });
   assert.equal(canceledOrder.response.status, 201);
   const canceledItemId = canceledOrder.body.pedidos[0].id;
-  const canceled = await app.json(`/pedidos/${canceledItemId}`, { role: "garcom", method: "DELETE" });
+  const canceled = await app.json(`/pedidos/${canceledItemId}`, {
+    role: "garcom",
+    method: "DELETE",
+    body: JSON.stringify({ quantidade: 1 })
+  });
   assert.equal(canceled.response.status, 200);
-  assert.equal(canceled.body.item.status_preparo, "cancelado");
+  assert.equal(canceled.body.item.status_preparo, "pendente");
+  assert.equal(Number(canceled.body.item.quantidade_cancelada), 1);
+  const afterPartialCancel = await app.json(`/caixa/contas/${app.mesaCancelamento.id}`, { role: "admin" });
+  assert.equal(Number(afterPartialCancel.body.itens[0].quantidade), 2);
+  const cancelRemaining = await app.json(`/pedidos/${canceledItemId}`, { role: "garcom", method: "DELETE" });
+  assert.equal(cancelRemaining.response.status, 200);
+  assert.equal(cancelRemaining.body.item.status_preparo, "cancelado");
+  assert.equal(Number(cancelRemaining.body.item.quantidade_cancelada), 3);
   const canceledTable = await app.database.query("SELECT status FROM mesas WHERE id = $1", [app.mesaCancelamento.id]);
   assert.equal(canceledTable.rows[0].status, "livre");
   const canceledHeader = await app.database.query("SELECT status FROM pedidos WHERE id = $1", [canceledOrder.body.pedido.id]);

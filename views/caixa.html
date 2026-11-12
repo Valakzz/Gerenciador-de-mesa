@@ -30,9 +30,21 @@
           <h2>Relatório de fechamentos</h2>
           <span id="reportUpdated" class="muted">Carregando...</span>
         </div>
+        <div class="report-controls">
+          <label for="reportDate">Data do relatório</label>
+          <input id="reportDate" type="date">
+          <button id="reportToday" class="secondary" type="button">Hoje</button>
+          <button id="printReport" class="secondary" type="button">Imprimir relatório</button>
+        </div>
+        <h3 id="reportDateLabel" class="report-date-label"></h3>
         <div class="cash-summary">
-          <span>Total recebido em dinheiro</span>
+          <span>Total aplicado em dinheiro</span>
           <strong id="cashReceived">—</strong>
+        </div>
+        <div id="paymentTotals" class="payment-totals"></div>
+        <div class="cash-summary report-general-total">
+          <span>Total geral do dia</span>
+          <strong id="reportGeneralTotal">—</strong>
         </div>
         <div id="closedAccounts"><div class="empty">Carregando histórico...</div></div>
       </section>
@@ -40,6 +52,7 @@
   </div>
   <script src="/js/auth-client.js"></script>
   <script src="/js/account-split.js"></script>
+  <script src="/js/money-input.js"></script>
   <script src="/js/caixa.js"></script>
 </body>
 </html>

@@ -20,6 +20,7 @@ test("PostgreSQL + web API: garçom, cozinha, bloqueio de fechamento e reconexã
   const obsoleteCashierToken = await app.json("/caixa/contas", {
     headers: { Authorization: "Bearer legacy-caixa-token" }
   });
+
   assert.equal(obsoleteCashierToken.response.status, 401);
   const obsoleteManagementToken = await app.json("/mesas", {
     method: "POST",
@@ -187,6 +188,7 @@ test("PostgreSQL + web API: garçom, cozinha, bloqueio de fechamento e reconexã
     mesa_id: Number(app.mesa.id),
     itens: [
       { comida_id: app.comida, quantidade: 2, observacao: "Sem pimenta" },
+      { comida_id: app.comida, quantidade: 1, observacao: "Sem pimenta" },
       { comida_id: app.bebida, quantidade: 1, observacao: "" }
     ],
     garcom_nickname: "Bia"
@@ -200,6 +202,7 @@ test("PostgreSQL + web API: garçom, cozinha, bloqueio de fechamento e reconexã
   assert.equal(created.response.status, 201, JSON.stringify(created.body));
   assert.equal(created.body.pedidos.length, 2);
   assert.equal(Number(created.body.pedidos[0].preco_unitario), 18.5);
+  assert.equal(Number(created.body.pedidos.find((item) => Number(item.comida_id) === app.comida).quantidade), 3);
   assert.equal(created.body.pedidos.find((item) => Number(item.comida_id) === app.comida).status, "pendente");
   assert.equal(created.body.pedidos.find((item) => Number(item.comida_id) === app.bebida).status, "entregue");
   const cashierDetail = await app.json(`/caixa/contas/${app.mesa.id}`, { role: "admin" });

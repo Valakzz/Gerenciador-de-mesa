@@ -64,7 +64,7 @@
     }
     requestOptions.headers = headers;
 
-    const tokenPrompt = route === '/gerenciador' || route === '/caixa'
+    const tokenPrompt = route === '/gerenciador' || route === '/caixa' || route === '/estoque'
       ? 'Informe o ADMIN_TOKEN para acessar esta tela:'
       : 'Informe o token de acesso da sua função:';
     let token = sessionStorage.getItem(tokenStorageKey) || promptForToken(tokenPrompt);
@@ -80,7 +80,7 @@
 
     requestOptions.headers = headers;
     let response = await window.fetch(url, authorizationOptions(requestOptions, token));
-    if (route === '/gerenciador' && [401, 403].includes(response.status)) {
+    if (['/gerenciador', '/caixa', '/estoque'].includes(route) && [401, 403].includes(response.status)) {
       if (!managerTokenRefresh) {
         sessionStorage.removeItem(tokenStorageKey);
         managerTokenRefresh = Promise.resolve(promptForToken(

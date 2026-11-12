@@ -1,0 +1,108 @@
+# Documentação técnica do sistema
+
+Este documento descreve o comportamento implementado. Não inclua nele tokens, senhas, URLs com credenciais ou dados reais de clientes.
+
+## Arquitetura
+
+- Aplicação Node.js/Express com páginas HTML, CSS e JavaScript no navegador.
+- PostgreSQL acessado pelo `pg`; as regras de negócio ficam principalmente em controladores.
+- A autenticação usa tokens Bearer configurados no servidor (`GARCOM_TOKEN`, `COZINHA_TOKEN` e `ADMIN_TOKEN`). O backend determina o papel; o navegador não pode escolher seu próprio papel.
+- As telas usam consultas periódicas à API. Os eventos importantes são gravados no banco para que as notificações não dependam de re-renderização.
+
+## Entidades e relações
+
+| Entidade | Responsabilidade e relações |
+| --- | --- |
+| `categorias` | Categorias do cardápio; uma categoria pode estar associada a vários registros em `comidas`. |
+| `comidas` | Produtos e preços atuais do cardápio. |
+| `mesas` | Mesas identificadas por número; uma mesa pode ter vários cabeçalhos em `pedidos`. |
+| `pedidos` | Cabeçalho com mesa, responsável (`garcom_nickname`), estado e datas. |
+| `pedido_itens` | Linhas do pedido, com snapshot de nome/preço, quantidade, observação e estado de preparo. `quantidade_cancelada` registra unidades canceladas sem eliminar as demais. |
+| `historico_pedidos` | Um fechamento financeiro, com subtotal, desconto, total e snapshot do número da mesa. |
+| `historico_itens` | Unidades efetivamente pagas em cada fechamento, vinculadas às linhas originais quando disponíveis. A soma por `pedido_item_id` determina o saldo não pago. |
+| `pagamentos_declarados` | Valores aplicados ao fechamento, forma de pagamento, valor recebido em dinheiro e troco. |
+| `pedidos_requisicoes` | Chaves, fingerprints e respostas para repetição idempotente de criação de pedidos. |
+| `caixa_fechamentos` | Chaves, fingerprints e respostas para repetição idempotente de fechamento. |
+| `pedidos_notificacoes` | Eventos persistidos de pedido recebido e pedido pronto; existe no máximo um evento de cada tipo por pedido. |
+| `itens_estoque` | Cadastro manual de insumos, unidade de medida, saldo, quantidade mínima e estado ativo. |
+| `movimentacoes_estoque` | Histórico de entrada, saída e ajuste, com saldos anterior/novo e chave idempotente. |
+| `mesa_impressoes` | Último horário de impressão da conta de uma mesa. |
+
+O saldo aberto de uma linha é `quantidade - quantidade_cancelada - SUM(historico_itens.quantidade)`. As rotas de caixa e os estados da mesa usam esse saldo. O histórico mantém os registros de cobrança parciais, enquanto a mesa continua ocupada até não haver unidades ativas.
+
+O estoque é exclusivamente manual: não há receitas ou relação entre `comidas` e insumos que permita calcular baixas automáticas com segurança.
+
+## Perfis e autorização
+
+| Papel | Operações principais |
+| --- | --- |
+| `garcom` | Consultar mesas/cardápio; criar pedidos; consultar seus pedidos e notificações de pedidos prontos; confirmar entregas de pedidos autorizados; alterar quantidades pendentes e cancelar unidades permitidas. |
+| `cozinha` | Consultar pedidos ativos; mudar estados para `em_preparo` ou `pronto`; receber eventos de novos pedidos. |
+| `admin` | Gerenciar mesas e pedidos, consultar notificações, operar caixa, ver relatórios e administrar estoque. |
+
+As rotas do caixa e do estoque são exclusivas de `admin`. A tela de caixa aceita pagamentos somente após os itens selecionados estarem entregues. O desconto não pode exceder o subtotal selecionado e a soma dos pagamentos deve corresponder ao valor devido.
+
+O apelido do garçom é enviado em `X-Waiter-Nickname` e vinculado ao pedido. Como o token de garçom é compartilhado, o apelido diferencia sessões operacionais, mas não constitui uma identidade individual resistente a falsificação por outro portador do mesmo token.
+
+## API operacional
+
+As rotas abaixo exigem `Authorization: Bearer <token>`:
+
+| Método e rota | Acesso | Uso |
+| --- | --- | --- |
+| `GET /food`, `GET /food/:id`, `GET /categorias` | garçom, cozinha, admin | Leitura do cardápio. |
+| `GET /mesas` | garçom, cozinha, admin | Consulta de mesas e estado visual. |
+| `POST /mesas`, `PUT /mesas/:id`, `DELETE /mesas/:id` | admin | Administração de mesas. |
+| `POST /mesas/:id/impressao` | admin | Registra a impressão da conta. |
+| `POST /pedidos` | garçom, admin | Cria pedido; usar `Idempotency-Key` UUID. |
+| `GET /pedidos/:mesaId` | garçom, cozinha, admin | Consulta pedidos da mesa. |
+| `GET /pedidos/meus` | garçom | Consulta pedidos associados ao apelido da sessão e pedidos administrativos abertos. |
+| `GET /pedidos/ativos` | cozinha, admin | Consulta linhas ativas para preparo. |
+| `GET /pedidos/notificacoes?cursor=<id>` | garçom, cozinha, admin | Busca eventos posteriores ao cursor. Sem cursor, retorna o ponto inicial sem reproduzir eventos antigos. |
+| `PUT /pedidos/:id` | garçom, cozinha, admin | Atualiza quantidade ou status conforme o papel e as transições permitidas. |
+| `DELETE /pedidos/:id` | garçom, admin | Cancela as unidades restantes; `{ "quantidade": n }` cancela apenas `n`. |
+| `GET /caixa/contas`, `GET /caixa/contas/:mesaId` | admin | Lista contas abertas e consulta saldo por linha. |
+| `POST /pedidos/fechar` | admin | Fecha itens/quantidades selecionados; usar `Idempotency-Key` UUID. |
+| `GET /caixa/relatorio?data=AAAA-MM-DD` | admin | Retorna fechamentos e totais por data. Sem data, usa `CURRENT_DATE` do PostgreSQL. |
+| `GET /estoque`, `POST /estoque` | admin | Lista e cadastra insumos. |
+| `PUT /estoque/:id` | admin | Atualiza cadastro e quantidade mínima. |
+| `POST /estoque/:id/movimentacoes` | admin | Registra movimento com `Idempotency-Key` UUID. Tipos: `entrada`, `saida`, `ajuste`. |
+| `GET /estoque/:id/movimentacoes` | admin | Consulta até 100 movimentos mais recentes. |
+| `POST /estoque/:id/inativar` | admin | Inativa o cadastro sem apagar histórico. |
+
+O formato das respostas pode ser consultado nos controladores e nas interfaces que consomem cada rota; erros de validação retornam status HTTP e uma propriedade `error`.
+
+## Notificações sonoras e visuais
+
+1. A API grava `pedido_recebido` dentro da transação que cria o pedido e `pedido_pronto` na transação que faz a primeira transição para pronto.
+2. A restrição única `(tipo, pedido_id)` evita eventos repetidos por produto ou por repetição da chamada.
+3. Cozinha consulta o fluxo de pedidos e eventos; o garçom consulta apenas eventos destinados ao seu apelido. Ambos atualizam a interface sem recarga.
+4. Os IDs dos eventos são deduplicados no navegador e usados como referência da fila de áudio. Pedidos que já existiam no carregamento inicial não geram som.
+5. A ativação de áudio exige ação explícita do usuário para cumprir as políticas de autoplay. Se o áudio não puder ser inicializado, o aviso visual continua.
+
+## Caixa, quantidades e relatórios
+
+- O carrinho e o gerenciador agrupam produtos equivalentes visualmente; as linhas do backend preservam status e quantidade.
+- O caixa aceita pagamento integral ou por quantidade selecionada. Cada operação cria um fechamento histórico com suas próprias linhas e pagamentos.
+- Unidades já pagas não podem ser canceladas. Cancelamentos parciais mantêm as unidades restantes ativas.
+- Entradas monetárias usam centavos inteiros no cálculo e exibem valores em formato brasileiro.
+- O relatório filtra pelo intervalo de um dia em horário PostgreSQL e separa total aplicado, forma de pagamento, recebido e troco.
+- A divisão por pessoa é informativa: não cria pagamentos nem substitui o fechamento real.
+
+## Banco e migrations
+
+`database/schema.sql` e `database/Restaurante_gerenciadorDeMesas.sql` são esquemas-base para banco novo e vazio, não atualizações automáticas de banco legado. Para bases existentes, revise backup e estado antes de aplicar os scripts faltantes:
+
+- `database/garcom-nickname-migration.sql`
+- `database/mesa-status-e-troco-migration.sql`
+- `database/pedidos-idempotencia.sql`
+- `database/caixa-fechamentos.sql`
+- `database/pedidos-notificacoes.sql`
+- `database/estoque-migration.sql` (também introduz `pedido_itens.quantidade_cancelada`)
+
+Não aplique cegamente scripts em produção: confira migrations já executadas e teste primeiro em cópia da base.
+
+## Testes
+
+- `npm test`: testes unitários e testes PostgreSQL ignorados quando `TEST_DATABASE_URL` não está definido.
+- `npm run test:postgres`: testes de fluxo PostgreSQL. Use uma base descartável cujo nome comece com `gerenciador_mesas_test_` ou `gm_test_`; a suíte aplica o esquema e migrations.

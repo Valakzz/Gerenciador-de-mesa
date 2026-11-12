@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Estoque | Restaurante</title>
+  <link rel="stylesheet" href="/css/caixa.css">
+</head>
+<body>
+  <div class="shell inventory-shell">
+    <header>
+      <div><h1>Estoque</h1><small>Gerenciamento administrativo</small></div>
+      <div class="header-actions">
+        <a class="secondary inventory-back" href="/gerenciador">Voltar ao gerenciador</a>
+        <button id="inventoryRefresh" class="secondary" type="button">Atualizar</button>
+      </div>
+    </header>
+    <div id="inventoryMessage" class="notice" role="status" hidden></div>
+    <main class="inventory-layout">
+      <section class="panel">
+        <h2>Cadastrar item</h2>
+        <form id="inventoryCreateForm" class="inventory-form">
+          <label>Nome<input name="nome" maxlength="120" required></label>
+          <label>Quantidade inicial<input name="quantidade" type="number" min="0" step="0.001" value="0" required></label>
+          <label>Unidade de medida<input name="unidade_medida" maxlength="40" placeholder="unidade, kg, litro..." required></label>
+          <label>Quantidade mínima<input name="quantidade_minima" type="number" min="0" step="0.001" value="0" required></label>
+          <label>Categoria<input name="categoria" maxlength="80"></label>
+          <label>Descrição<textarea name="descricao" maxlength="500" rows="2"></textarea></label>
+          <button class="primary" type="submit">Cadastrar item</button>
+        </form>
+      </section>
+      <section class="panel">
+        <div class="inventory-heading">
+          <h2>Itens cadastrados</h2>
+          <label>Pesquisar<input id="inventorySearch" type="search" placeholder="Nome do item"></label>
+        </div>
+        <div id="inventoryItems"><div class="empty">Carregando estoque...</div></div>
+      </section>
+    </main>
+  </div>
+  <script src="/js/auth-client.js"></script>
+  <script src="/js/stock.js"></script>
+</body>
+</html>

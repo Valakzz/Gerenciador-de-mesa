@@ -10,5 +10,6 @@ router.get("/gerenciador", (_, response) => response.sendFile(`${viewsDirectory}
 router.get("/garcom", (_, response) => response.sendFile(`${viewsDirectory}garcom.html`));
 router.get("/cozinha", (_, response) => response.sendFile(`${viewsDirectory}cozinha.html`));
 router.get("/caixa", (_, response) => response.sendFile(`${viewsDirectory}caixa.html`));
+router.get("/estoque", (_, response) => response.sendFile(`${viewsDirectory}estoque.html`));
 
 export default router;

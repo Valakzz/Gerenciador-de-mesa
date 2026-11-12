@@ -55,6 +55,26 @@ body {
   gap: 10px;
 }
 
+.sound-status {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.sound-toggle {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.order-notifications {
+  margin-bottom: 14px;
+  padding: 12px 16px;
+  border: 1px solid #86efac;
+  border-radius: 12px;
+  background: var(--success-soft);
+  color: #166534;
+  font-weight: 700;
+}
+
 .logout-button {
   background: var(--info-soft);
   color: var(--info);
@@ -167,6 +187,17 @@ body {
   border-radius: 12px;
   background: #fff;
   box-shadow: 0 8px 16px rgb(15 23 42 / 4%);
+}
+
+.pedido-card.new-order {
+  border: 2px solid var(--warning);
+  box-shadow: 0 0 0 3px var(--warning-soft);
+}
+
+.pedido-number {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
 }
 
 .pedido-header {

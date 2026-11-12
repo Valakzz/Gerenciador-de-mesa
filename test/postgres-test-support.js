@@ -7,6 +7,8 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const schemaPath = path.join(projectRoot, "database", "schema.sql");
 const migrationPath = path.join(projectRoot, "database", "garcom-nickname-migration.sql");
 const mesaStatusMigrationPath = path.join(projectRoot, "database", "mesa-status-e-troco-migration.sql");
+const orderNotificationsMigrationPath = path.join(projectRoot, "database", "pedidos-notificacoes.sql");
+const stockMigrationPath = path.join(projectRoot, "database", "estoque-migration.sql");
 
 export function assertIsolatedTestDatabaseUrl() {
   const rawUrl = process.env.TEST_DATABASE_URL;
@@ -37,6 +39,10 @@ export async function createTestApp() {
   await database.query(migration);
   const mesaStatusMigration = await readFile(mesaStatusMigrationPath, "utf8");
   await database.query(mesaStatusMigration);
+  const orderNotificationsMigration = await readFile(orderNotificationsMigrationPath, "utf8");
+  await database.query(orderNotificationsMigration);
+  const stockMigration = await readFile(stockMigrationPath, "utf8");
+  await database.query(stockMigration);
 
   const suffix = `${Date.now()}_${process.pid}_${Math.floor(Math.random() * 100000)}`;
   const category = await database.query(

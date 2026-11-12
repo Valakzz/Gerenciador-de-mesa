@@ -10,7 +10,12 @@ const STATUS_LABELS = {
 
 const state = {
   pedidos: [],
-  lastUpdatedAt: null
+  lastUpdatedAt: null,
+  notificationCursor: null,
+  pollingNotifications: false,
+  processedNotificationIds: new Set(),
+  highlightedOrders: new Set(),
+  notificationMessages: []
 };
 
 
@@ -61,6 +66,8 @@ function renderPedidoCard(pedido) {
   const status = pedido.status || 'pendente';
   const observacao = pedido.observacao ? String(pedido.observacao).trim() : 'Sem observações';
   const mesaLabel = pedido.mesa_numero ? `Mesa ${pedido.mesa_numero}` : `Mesa ${pedido.mesa_id}`;
+  const orderId = String(pedido.pedido_cabecalho_id || pedido.id);
+  const highlighted = state.highlightedOrders.has(orderId);
 
   let actions = '';
   if (status === 'pendente') {
@@ -70,9 +77,9 @@ function renderPedidoCard(pedido) {
   }
 
   return `
-    <div class="pedido-card">
+    <div class="pedido-card${highlighted ? ' new-order' : ''}" data-order-id="${escapeHtml(orderId)}">
       <div class="pedido-header">
-        <span class="mesa">${mesaLabel}</span>
+        <div><span class="pedido-number">Pedido #${escapeHtml(orderId)}</span><br><span class="mesa">${escapeHtml(mesaLabel)}</span></div>
         <span class="badge ${status}">${escapeHtml(STATUS_LABELS[status] || status)}</span>
       </div>
       <div class="pedido-item">${escapeHtml(pedido.comida_nome || 'Produto')}</div>
@@ -159,6 +166,59 @@ async function carregarPedidos() {
   }
 }
 
+function showOrderNotification(event) {
+  const orderId = String(event.pedido_id);
+  const message = `Novo pedido #${orderId} recebido para a Mesa ${event.mesa_numero}.`;
+  state.notificationMessages = [message, ...state.notificationMessages].slice(0, 5);
+  const banner = document.getElementById('orderNotifications');
+  banner.textContent = state.notificationMessages.join(' ');
+  banner.hidden = false;
+  state.highlightedOrders.add(orderId);
+  window.setTimeout(() => {
+    state.highlightedOrders.delete(orderId);
+    renderPedidos();
+  }, 15000);
+  window.restaurantSounds.enqueue(event);
+}
+
+async function pollOrderNotifications() {
+  if (state.pollingNotifications) return;
+  state.pollingNotifications = true;
+  try {
+    const cursor = state.notificationCursor === null
+      ? ''
+      : `?cursor=${encodeURIComponent(state.notificationCursor)}`;
+    const response = await apiFetch(`${API_BASE_URL}/pedidos/notificacoes${cursor}`, {
+      method: 'GET',
+      headers: getRoleHeader()
+    });
+    if (response.status === 403) {
+      showAccessDenied();
+      setStatusBadge('Acesso negado', true);
+      return;
+    }
+    if (!response.ok) throw new Error(`Falha ao consultar notificações: ${response.status}`);
+    const payload = await response.json();
+    state.notificationCursor = String(payload.cursor);
+    let hasNewOrders = false;
+    for (const event of payload.events || []) {
+      const eventId = String(event.id);
+      if (state.processedNotificationIds.has(eventId)) continue;
+      state.processedNotificationIds.add(eventId);
+      if (state.processedNotificationIds.size > 2000) {
+        state.processedNotificationIds.delete(state.processedNotificationIds.values().next().value);
+      }
+      showOrderNotification(event);
+      hasNewOrders = true;
+    }
+    if (hasNewOrders) await carregarPedidos();
+  } catch (error) {
+    console.error(error);
+  } finally {
+    state.pollingNotifications = false;
+  }
+}
+
 async function atualizarStatusPedido(pedidoId, novoStatus) {
   if (!pedidoId) return;
 
@@ -198,3 +258,5 @@ document.addEventListener('click', (event) => {
 
 carregarPedidos();
 setInterval(carregarPedidos, 5000);
+pollOrderNotifications();
+setInterval(pollOrderNotifications, 2000);

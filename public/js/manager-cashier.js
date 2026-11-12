@@ -11,13 +11,13 @@ let managerCheckoutDetail = null;
 let managerCheckoutPending = null;
 let managerCheckoutSubmitting = false;
 let managerCheckoutSelectedItemIds = new Set();
+let managerCheckoutSelectedItemQuantities = new Map();
 
 function escapeManagerCashierHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
 }
-
 function formatManagerCashierMoney(value) {
   return Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
@@ -68,9 +68,13 @@ function renderManagerCheckout() {
             <div>
               <strong>${escapeManagerCashierHtml(item.quantidade)} × ${escapeManagerCashierHtml(item.produto)}</strong>
               <div class="manager-checkout-muted">Unitário: ${formatManagerCashierMoney(item.preco_unitario)}${item.observacao ? ` · ${escapeManagerCashierHtml(item.observacao)}` : ''}</div>
+              ${Number(item.quantidade_paga) ? `<div class="manager-checkout-muted">${Number(item.quantidade_paga)} unidade(s) já paga(s)</div>` : ''}
               <div class="manager-checkout-muted">Status: ${escapeManagerCashierHtml(item.status)}</div>
             </div>
             <strong>${formatManagerCashierMoney(item.subtotal)}</strong>
+            <label>Unidades
+              <input type="number" data-checkout-quantity="${Number(item.pedido_item_id)}" min="0" max="${Number(item.quantidade)}" step="1" value="${Number(managerCheckoutSelectedItemQuantities.get(Number(item.pedido_item_id)) || 0)}" ${locked ? 'disabled' : ''} aria-label="Unidades de ${escapeManagerCashierHtml(item.produto)} para fechar">
+            </label>
           </div>
         `).join('')}
       </div>
@@ -90,10 +94,10 @@ function renderManagerCheckout() {
                   </select>
                 </label>
                 <label>Valor aplicado à conta (R$)
-                  <input data-payment-amount type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeManagerCashierHtml(payment.valor ?? '')}" required>
+                  <input data-payment-amount type="text" inputmode="decimal" placeholder="0,00" value="${escapeManagerCashierHtml(payment.valor ?? '')}" required>
                 </label>
                 <label class="manager-cash-received-field" ${payment.forma_pagamento === 'dinheiro' ? '' : 'hidden'}>Valor recebido em dinheiro (R$)
-                  <input data-cash-received type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeManagerCashierHtml(payment.valor_recebido ?? payment.valor ?? '')}" ${payment.forma_pagamento === 'dinheiro' ? 'required' : ''}>
+                  <input data-cash-received type="text" inputmode="decimal" placeholder="0,00" value="${escapeManagerCashierHtml(payment.valor_recebido ?? payment.valor ?? '')}" ${payment.forma_pagamento === 'dinheiro' ? 'required' : ''}>
                   <span class="manager-cash-change" data-cash-change aria-live="polite"></span>
                 </label>
               </div>
@@ -101,7 +105,7 @@ function renderManagerCheckout() {
           </div>
           <button class="secondary" id="managerAddPayment" type="button">Adicionar pagamento</button>
           <label class="manager-discount">Desconto (R$)
-            <input id="managerDiscount" type="number" min="0" step="0.01" inputmode="decimal" value="${escapeManagerCashierHtml(managerCheckoutPending?.body.desconto ?? 0)}">
+            <input id="managerDiscount" type="text" inputmode="decimal" placeholder="0,00" value="${escapeManagerCashierHtml(managerCheckoutPending?.body.desconto ?? 0)}">
           </label>
         </fieldset>
         ${managerCheckoutPending ? '<div class="notice">Existe um fechamento sem confirmação. Reenvie sem alterar os dados; a chave evita duplicação.</div>' : ''}
@@ -113,8 +117,7 @@ function renderManagerCheckout() {
     </section>
   `;
 
-  const accountTotal = detail.itens.reduce((total, item) => total + Number(item.subtotal), 0);
-  window.renderAccountSplitCalculator(accountTotal, 'managerAccountSplit');
+  window.renderAccountSplitCalculator(managerSelectedSubtotal(), 'managerAccountSplit');
 
   document.getElementById('managerCheckoutBack').addEventListener('click', () => {
     const table = document.querySelector(`#mesas [data-id="${managerCheckoutMesaId}"]`);
@@ -125,20 +128,46 @@ function renderManagerCheckout() {
     managerCheckoutSelectedItemIds = event.currentTarget.checked
       ? new Set(detail.itens.map((item) => Number(item.pedido_item_id)))
       : new Set();
+    managerCheckoutSelectedItemQuantities = new Map(detail.itens.map((item) =>
+      [Number(item.pedido_item_id), event.currentTarget.checked ? Number(item.quantidade) : 0]));
     panel.querySelectorAll('[data-checkout-item]').forEach((checkbox) => {
       checkbox.checked = event.currentTarget.checked;
+    });
+    panel.querySelectorAll('[data-checkout-quantity]').forEach((input) => {
+      input.value = event.currentTarget.checked ? input.max : '0';
     });
     updateManagerCheckoutSelection();
   });
   panel.querySelectorAll('[data-checkout-item]').forEach((checkbox) => {
     checkbox.addEventListener('change', () => {
       const id = Number(checkbox.dataset.checkoutItem);
-      if (checkbox.checked) managerCheckoutSelectedItemIds.add(id);
+      const item = detail.itens.find((entry) => Number(entry.pedido_item_id) === id);
+      const quantity = checkbox.checked ? Number(item.quantidade) : 0;
+      managerCheckoutSelectedItemQuantities.set(id, quantity);
+      panel.querySelector(`[data-checkout-quantity="${id}"]`).value = String(quantity);
+      if (quantity > 0) managerCheckoutSelectedItemIds.add(id);
       else managerCheckoutSelectedItemIds.delete(id);
       const selectAll = document.getElementById('managerSelectAll');
       selectAll.checked = managerCheckoutSelectedItemIds.size === detail.itens.length;
       selectAll.indeterminate = managerCheckoutSelectedItemIds.size > 0 && !selectAll.checked;
       updateManagerCheckoutSelection();
+    });
+    panel.querySelectorAll('[data-checkout-quantity]').forEach((input) => {
+      input.addEventListener('input', () => {
+        const id = Number(input.dataset.checkoutQuantity);
+        const item = detail.itens.find((entry) => Number(entry.pedido_item_id) === id);
+        const quantity = Number(input.value);
+        if (!Number.isInteger(quantity) || quantity < 0 || quantity > Number(item.quantidade)) {
+          managerCheckoutSelectedItemQuantities.set(id, 0);
+          managerCheckoutSelectedItemIds.delete(id);
+        } else {
+          managerCheckoutSelectedItemQuantities.set(id, quantity);
+          if (quantity > 0) managerCheckoutSelectedItemIds.add(id);
+          else managerCheckoutSelectedItemIds.delete(id);
+        }
+        panel.querySelector(`[data-checkout-item="${id}"]`).checked = quantity > 0;
+        updateManagerCheckoutSelection();
+      });
     });
   });
   document.getElementById('managerAddPayment').addEventListener('click', () => {
@@ -152,10 +181,10 @@ function renderManagerCheckout() {
         </select>
       </label>
       <label>Valor aplicado à conta (R$)
-        <input data-payment-amount type="number" min="0.01" step="0.01" inputmode="decimal" required>
+        <input data-payment-amount type="text" inputmode="decimal" placeholder="0,00" required>
       </label>
       <label class="manager-cash-received-field">Valor recebido em dinheiro (R$)
-        <input data-cash-received type="number" min="0.01" step="0.01" inputmode="decimal" required>
+        <input data-cash-received type="text" inputmode="decimal" placeholder="0,00" required>
         <span class="manager-cash-change" data-cash-change aria-live="polite"></span>
       </label>
     `;
@@ -165,13 +194,13 @@ function renderManagerCheckout() {
   });
   document.querySelectorAll('#managerPaymentRows .manager-payment-row').forEach(bindManagerPaymentRow);
   document.getElementById('managerDiscount').addEventListener('input', updateManagerCheckoutSelection);
+  document.getElementById('managerDiscount').addEventListener('blur', () =>
+    window.formatBrazilianMoneyInput(document.getElementById('managerDiscount')));
   updateManagerCheckoutSelection();
 }
 
 function managerCurrencyCents(value) {
-  if (value === '' || value === null || value === undefined) return null;
-  const amount = Number(value);
-  return Number.isFinite(amount) && amount >= 0 ? Math.round(amount * 100) : null;
+  return window.parseBrazilianMoneyCents(value);
 }
 
 function bindManagerPaymentRow(row) {
@@ -179,18 +208,31 @@ function bindManagerPaymentRow(row) {
   const amount = row.querySelector('[data-payment-amount]');
   const received = row.querySelector('[data-cash-received]');
   method.addEventListener('change', updateManagerCheckoutSelection);
-  amount.addEventListener('input', updateManagerCheckoutSelection);
-  received.addEventListener('input', updateManagerCheckoutSelection);
+  amount.addEventListener('input', () => {
+    amount.dataset.manualEdited = 'true';
+    updateManagerCheckoutSelection();
+  });
+  received.addEventListener('input', () => {
+    received.dataset.manualEdited = 'true';
+    updateManagerCheckoutSelection();
+  });
+  amount.addEventListener('blur', () => window.formatBrazilianMoneyInput(amount));
+  received.addEventListener('blur', () => window.formatBrazilianMoneyInput(received));
 }
 
 function managerSelectedSubtotal() {
-  return (managerCheckoutDetail?.itens || []).reduce((total, item) =>
-    managerCheckoutSelectedItemIds.has(Number(item.pedido_item_id)) ? total + Number(item.subtotal) : total, 0);
+  const selected = Object.fromEntries(managerCheckoutSelectedItemQuantities);
+  const items = (managerCheckoutDetail?.itens || []).map((item) => ({
+    id: item.pedido_item_id,
+    quantity: Number(item.quantidade),
+    unitPriceCents: Math.round(Number(item.preco_unitario) * 100)
+  }));
+  return window.calculateSelectedSubtotalCents(items, selected) / 100;
 }
 
 function managerCanCloseSelection() {
   const selected = (managerCheckoutDetail?.itens || []).filter((item) =>
-    managerCheckoutSelectedItemIds.has(Number(item.pedido_item_id)));
+    (managerCheckoutSelectedItemQuantities.get(Number(item.pedido_item_id)) || 0) > 0);
   return selected.length > 0 && selected.every((item) => item.status === 'entregue');
 }
 
@@ -215,16 +257,15 @@ function updateManagerCheckoutSelection() {
       const row = autoRow;
       const amount = row.querySelector('[data-payment-amount]');
       const received = row.querySelector('[data-cash-received]');
-      const oldAmount = managerCurrencyCents(amount.value);
       const selectedCents = Math.round(managerSelectedSubtotal() * 100);
       const discountCents = managerCurrencyCents(document.getElementById('managerDiscount').value) || 0;
       const dueCents = Math.max(0, selectedCents - discountCents - otherPaymentsCents);
-      const receivedCents = managerCurrencyCents(received.value);
-      if (row.querySelector('[data-payment-method]').value === 'dinheiro'
-        && (receivedCents === null || receivedCents === oldAmount)) {
-        received.value = (dueCents / 100).toFixed(2);
+      if (row.querySelector('[data-payment-method]').value === 'dinheiro' && !received.dataset.manualEdited) {
+        received.value = (dueCents / 100).toFixed(2).replace('.', ',');
       }
-      amount.value = (dueCents / 100).toFixed(2);
+      if (!amount.dataset.manualEdited) {
+        amount.value = (dueCents / 100).toFixed(2).replace('.', ',');
+      }
     }
   }
   for (const row of rows) {
@@ -236,6 +277,8 @@ function updateManagerCheckoutSelection() {
     const allocatedCents = managerCurrencyCents(amount.value);
     cashFields.hidden = !isCash;
     received.required = isCash;
+    amount.setCustomValidity(allocatedCents === null || allocatedCents <= 0
+      ? 'Informe um valor válido maior que zero.' : '');
     received.setCustomValidity(isCash && (receivedCents === null || allocatedCents === null || receivedCents < allocatedCents)
       ? 'Informe um valor recebido igual ou maior que o valor pago em dinheiro.'
       : '');
@@ -249,10 +292,14 @@ function updateManagerCheckoutSelection() {
       hint.classList.toggle('error', difference < 0);
     }
   }
+  const discountInput = document.getElementById('managerDiscount');
+  discountInput.setCustomValidity(discountInput.value.trim() !== '' && managerCurrencyCents(discountInput.value) === null
+    ? 'Informe um desconto válido.' : '');
   const total = panel.querySelector('.manager-checkout-total strong');
   const submit = panel.querySelector('.manager-checkout-submit');
   const notice = panel.querySelector('#managerSelectionNotice');
   if (total) total.textContent = formatManagerCashierMoney(managerSelectedSubtotal());
+  window.updateAccountSplitCalculator('managerAccountSplit', managerSelectedSubtotal());
   if (submit) submit.disabled = managerCheckoutSubmitting || !managerCanCloseSelection();
   if (notice) {
     const blocked = (managerCheckoutDetail?.itens || []).filter((item) =>
@@ -296,6 +343,17 @@ async function abrirCaixaMesa(mesaId) {
     managerCheckoutSelectedItemIds = new Set(managerCheckoutPending?.body.item_ids
       ? managerCheckoutPending.body.item_ids.map(Number)
       : data.itens.map((item) => Number(item.pedido_item_id)));
+    managerCheckoutSelectedItemQuantities = new Map(data.itens.map((item) => {
+      const id = Number(item.pedido_item_id);
+      const selected = managerCheckoutPending?.body.item_ids
+        ? managerCheckoutPending.body.item_ids.includes(id)
+        : true;
+      const quantity = Number(managerCheckoutPending?.body.item_quantities?.[id]
+        ?? (selected ? item.quantidade : 0));
+      return [id, Math.min(quantity, Number(item.quantidade))];
+    }));
+    managerCheckoutSelectedItemIds = new Set([...managerCheckoutSelectedItemQuantities]
+      .filter(([, quantity]) => quantity > 0).map(([id]) => id));
     renderManagerCheckout();
   } catch (error) {
     panel.innerHTML = `<div class="loading error">${escapeManagerCashierHtml(error.message)}</div><button class="btn-voltar" type="button" onclick="abrirMesa(mesaSelecionada)">Voltar à mesa</button>`;
@@ -307,16 +365,20 @@ function readManagerCheckoutBody() {
   return {
     mesa_id: managerCheckoutMesaId,
     item_ids: [...managerCheckoutSelectedItemIds].sort((a, b) => a - b),
+    item_quantities: Object.fromEntries([...managerCheckoutSelectedItemQuantities]
+      .filter(([, quantity]) => quantity > 0).map(([id, quantity]) => [id, quantity])),
     pagamentos: [...panel.querySelectorAll('.manager-payment-row')].map((row) => {
       const method = row.querySelector('[data-payment-method]').value;
       const payment = {
         forma_pagamento: method,
-        valor: Number(row.querySelector('[data-payment-amount]').value)
+        valor: managerCurrencyCents(row.querySelector('[data-payment-amount]').value) / 100
       };
-      if (method === 'dinheiro') payment.valor_recebido = Number(row.querySelector('[data-cash-received]').value);
+      if (method === 'dinheiro') {
+        payment.valor_recebido = (managerCurrencyCents(row.querySelector('[data-cash-received]').value) ?? 0) / 100;
+      }
       return payment;
     }),
-    desconto: Number(document.getElementById('managerDiscount').value || 0)
+    desconto: (managerCurrencyCents(document.getElementById('managerDiscount').value) ?? 0) / 100
   };
 }
 

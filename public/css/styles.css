@@ -708,14 +708,26 @@ body {
 }
 
 .pedido-item {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto 26px;
     align-items: center;
-    padding: 10px 12px;
+    column-gap: 8px;
+    padding: 12px;
+    overflow: hidden;
+    border: 1px solid transparent;
+    border-radius: 12px;
     background: #f8f9fa;
-    border-radius: 10px;
     margin-bottom: 8px;
-    transition: all 0.2s ease;
+    transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.pedido-item:has(.pedido-unidades) {
+    background: #fff;
+}
+
+.pedido-item-aberto {
+    border-color: #7dd3fc;
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.18);
 }
 .pedido-item:hover {
     background: #f0f2f5;
@@ -772,6 +784,76 @@ body {
     gap: 12px;
 }
 
+.pedido-unidades {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 6px;
+    width: 100%;
+    padding-top: 10px;
+}
+
+.pedido-item:not(.pedido-item-aberto) .pedido-unidades,
+.pedido-item:not(.pedido-item-aberto) .pedido-remover-todas {
+    display: none;
+}
+
+.pedido-unidade {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.pedido-unidade > label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: #475467;
+    font-size: 13px;
+}
+
+.pedido-unidade > div {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.pedido-selecao-produto {
+    display: flex;
+    align-items: center;
+}
+
+.pedido-selecao-grupo {
+    width: 18px;
+    height: 18px;
+}
+
+.pedido-toggle {
+    width: 26px;
+    min-height: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #475467;
+    font-size: 18px;
+}
+
+.pedido-remover-todas {
+    grid-column: 1 / -1;
+    justify-self: end;
+    margin-top: 4px;
+}
+
+.pedido-unidade > span {
+    grid-column: 1 / -1;
+    color: #667085;
+    font-size: 12px;
+}
+
 .pedido-item .pedido-qtd {
     white-space: nowrap;
 }
@@ -783,25 +865,38 @@ body {
     text-align: right;
 }
 
+.btn-remover-unidade,
 .btn-remover-item {
-    background: #ff6b6b;
-    color: #fff;
-    border: none;
-    min-width: 28px;
-    height: 28px;
-    border-radius: 50%;
+    width: auto;
+    min-width: 0;
+    min-height: 34px;
+    height: 34px;
+    padding: 7px 10px;
+    border: 1px solid #fda29b;
+    border-radius: 8px;
+    background: #fff;
+    color: #b42318;
     cursor: pointer;
-    font-size: 16px;
+    font-size: 12px;
+    line-height: 1.1;
     font-weight: 700;
     transition: all 0.2s ease;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    white-space: nowrap;
+}
+
+.btn-remover-item {
+    border-color: #f04438;
+    background: #f04438;
+    color: #fff;
+}
+
+.btn-remover-unidade:hover {
+    background: #fef3f2;
 }
 
 .btn-remover-item:hover {
-    background: #ee5a24;
-    transform: scale(1.1);
+    background: #d92d20;
+    transform: translateY(-1px);
 }
 
 /* ===== TOTAL ===== */
@@ -1139,8 +1234,31 @@ body {
     }
 
     .painel-acoes {
-        grid-template-columns: 1fr;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 8px;
+    }
+
+    .painel-acoes .btn-acao {
+        min-width: 0;
+        padding-inline: 6px;
+        font-size: 12px;
+        text-align: center;
+    }
+
+    .pedido-item {
+        grid-template-columns: 22px minmax(0, 1fr) auto 26px;
+    }
+
+    .pedido-unidade {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .pedido-unidade > div {
+        justify-content: flex-end;
+    }
+
+    .pedido-unidade .btn-remover-unidade {
+        min-width: 74px;
     }
 
     .painel-header {
@@ -1220,6 +1338,26 @@ body {
     }
 
     .mesa-info {
+        font-size: 12px;
+    }
+
+    .painel-lateral {
+        padding: 16px;
+    }
+
+    .painel-acoes .btn-acao {
+        min-height: 46px;
+        padding: 7px 4px;
+        font-size: 11px;
+        line-height: 1.15;
+        white-space: normal;
+    }
+
+    .pedido-item {
+        padding: 8px 10px;
+    }
+
+    .pedido-unidade > label {
         font-size: 12px;
     }
 

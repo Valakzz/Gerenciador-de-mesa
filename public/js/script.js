@@ -244,7 +244,7 @@ async function abrirMesa(section) {
     // ===== RENDERIZA O PAINEL =====
     const painel = document.getElementById('painel');
     const total = section.pedidos?.reduce((acc, p) => acc + (p.preco * p.quantidade), 0) || 0;
-    const qtdItens = section.pedidos?.length || 0;
+    const qtdItens = (section.pedidos || []).reduce((sum, item) => sum + Number(item.quantidade || 0), 0);
     const status = qtdItens > 0 ? 'ocupada' : 'livre';
     const estadoVisual = qtdItens > 0 ? section.dataset.estadoVisual || 'ocupada' : 'livre';
     const statusLabel = {
@@ -259,19 +259,40 @@ async function abrirMesa(section) {
     
     let listaPedidos = '';
     if (section.pedidos && section.pedidos.length > 0) {
-        listaPedidos = section.pedidos.map(pedido => `
-            <div class="pedido-item">
-                <input class="pedido-selecao" type="checkbox" data-pedido-selecao="${pedido.pedido_id}" ${pedidosDesmarcadosParaImpressao.has(Number(pedido.pedido_id)) ? '' : 'checked'} aria-label="Selecionar ${escaparHtml(pedido.nome)}">
+        const grouped = new Map();
+        for (const pedido of section.pedidos) {
+            const key = JSON.stringify([pedido.nome, pedido.preco, pedido.observacao, pedido.status]);
+            if (!grouped.has(key)) grouped.set(key, []);
+            grouped.get(key).push(pedido);
+        }
+        listaPedidos = [...grouped.values()].map((group, groupIndex) => {
+            const first = group[0];
+            const totalQuantity = group.reduce((sum, item) => sum + Number(item.quantidade), 0);
+            const subtotal = group.reduce((sum, item) => sum + Number(item.preco) * Number(item.quantidade), 0);
+            return `
+            <div class="pedido-item pedido-item-aberto">
+                <label class="pedido-selecao-produto" title="Selecionar produto no fechamento impresso">
+                    <input class="pedido-selecao pedido-selecao-grupo" type="checkbox" checked aria-label="Selecionar ${escaparHtml(first.nome)}">
+                </label>
                 <div class="pedido-info">
-                    <span class="pedido-nome">${pedido.nome}</span>
+                    <span class="pedido-nome">${escaparHtml(first.nome)}</span>
+                    <span class="pedido-qtd">${totalQuantity}x</span>
                 </div>
                 <div class="pedido-direita">
-                    <span class="pedido-qtd">${pedido.quantidade}x</span>
-                    <span class="pedido-preco">R$ ${(pedido.preco * pedido.quantidade).toFixed(2)}</span>
-                    ${pedido.status !== 'cancelado' ? `<button class="btn-remover-item" onclick="removerItemDireto(${pedido.pedido_id})" title="Remover item">✕</button>` : ''}
+                    <span class="pedido-preco">R$ ${subtotal.toFixed(2)}</span>
                 </div>
+                <button class="pedido-toggle" type="button" aria-label="Ocultar detalhes de ${escaparHtml(first.nome)}">⌃</button>
+                <div class="pedido-unidades">${group.map((pedido) => `
+                    <div class="pedido-unidade">
+                        <label><input class="pedido-selecao" type="checkbox" data-pedido-selecao="${Number(pedido.pedido_id)}" ${pedidosDesmarcadosParaImpressao.has(Number(pedido.pedido_id)) ? '' : 'checked'} aria-label="Selecionar ${escaparHtml(pedido.nome)} no fechamento impresso"> ${Number(pedido.quantidade)}x neste lançamento</label>
+                        ${pedido.observacao ? `<span>${escaparHtml(pedido.observacao)}</span>` : ''}
+                        ${pedido.status !== 'cancelado' ? `<div class="pedido-remocoes"><button class="btn-remover-unidade" type="button" aria-label="Remover uma unidade" onclick="removerItemDireto(${Number(pedido.pedido_id)}, 1)">Remover 1</button></div>` : ''}
+                    </div>
+                `).join('')}</div>
+                ${pedidoPodeRemoverTodas(group) ? `<button class="btn-remover-item pedido-remover-todas" type="button" onclick="removerGrupoPedidoDireto(${group.map((pedido) => Number(pedido.pedido_id)).join(',')})">Remover todas</button>` : ''}
             </div>
-        `).join('');
+        `;
+        }).join('');
     } else {
         listaPedidos = `
             <div class="sem-itens">
@@ -319,6 +340,30 @@ async function abrirMesa(section) {
         </div>
     `;
 
+    painel.querySelectorAll('.pedido-toggle').forEach((toggle) => {
+        toggle.addEventListener('click', () => {
+            const item = toggle.closest('.pedido-item');
+            const aberto = item.classList.toggle('pedido-item-aberto');
+            toggle.textContent = aberto ? '⌃' : '⌄';
+            toggle.setAttribute('aria-expanded', String(aberto));
+        });
+    });
+
+    painel.querySelectorAll('.pedido-item').forEach((item) => {
+        const grupo = item.querySelector('.pedido-selecao-grupo');
+        const checkboxes = [...item.querySelectorAll('[data-pedido-selecao]')];
+        grupo?.addEventListener('change', () => {
+            checkboxes.forEach((checkbox) => {
+                checkbox.checked = grupo.checked;
+                const id = Number(checkbox.dataset.pedidoSelecao);
+                if (grupo.checked) pedidosDesmarcadosParaImpressao.delete(id);
+                else pedidosDesmarcadosParaImpressao.add(id);
+            });
+            atualizarEstadoSelecao(painel);
+            atualizarTotalSelecionado(painel, section.pedidos);
+        });
+    });
+
     const selecionarTodos = document.getElementById('selecionarTodosPedidos');
     if (selecionarTodos) {
         selecionarTodos.indeterminate = pedidosDesmarcadosParaImpressao.size > 0
@@ -339,15 +384,29 @@ async function abrirMesa(section) {
                 const id = Number(checkbox.dataset.pedidoSelecao);
                 if (checkbox.checked) pedidosDesmarcadosParaImpressao.delete(id);
                 else pedidosDesmarcadosParaImpressao.add(id);
-                const checkboxes = [...painel.querySelectorAll('[data-pedido-selecao]')];
-                selecionarTodos.checked = checkboxes.every((item) => item.checked);
-                selecionarTodos.indeterminate = checkboxes.some((item) => item.checked);
+                atualizarEstadoSelecao(painel);
                 atualizarTotalSelecionado(painel, section.pedidos);
             });
         });
     }
 
     atualizarStatusMesa(section);
+}
+
+function atualizarEstadoSelecao(painel) {
+    const selecionarTodos = painel.querySelector('#selecionarTodosPedidos');
+    const checkboxes = [...painel.querySelectorAll('[data-pedido-selecao]')];
+    if (selecionarTodos) {
+        selecionarTodos.checked = checkboxes.length > 0 && checkboxes.every((item) => item.checked);
+        selecionarTodos.indeterminate = checkboxes.some((item) => item.checked) && !selecionarTodos.checked;
+    }
+    painel.querySelectorAll('.pedido-item').forEach((item) => {
+        const itens = [...item.querySelectorAll('[data-pedido-selecao]')];
+        const grupo = item.querySelector('.pedido-selecao-grupo');
+        if (!grupo || !itens.length) return;
+        grupo.checked = itens.every((checkbox) => checkbox.checked);
+        grupo.indeterminate = itens.some((checkbox) => checkbox.checked) && !grupo.checked;
+    });
 }
 
 function atualizarTotalSelecionado(painel, pedidos) {
@@ -501,13 +560,18 @@ function adicionarItemMesa(id, botao) {
         return;
     }
 
-    itensPedidoEmMontagem.push({
-        comida_id: Number(item.id),
-        nome: item.nome,
-        preco: Number(item.preco),
-        quantidade: 1,
-        observacao: ''
-    });
+    const draftLine = itensPedidoEmMontagem.find((line) =>
+        Number(line.comida_id) === Number(item.id) && line.observacao === '');
+    if (draftLine) draftLine.quantidade += 1;
+    else {
+        itensPedidoEmMontagem.push({
+            comida_id: Number(item.id),
+            nome: item.nome,
+            preco: Number(item.preco),
+            quantidade: 1,
+            observacao: ''
+        });
+    }
     salvarRascunhoPedido();
     renderizarRascunhoPedido();
     renderizarCardapio(filtroAtual);
@@ -655,36 +719,46 @@ function fecharCardapio() {
 
 // ===== REMOVER ITEM (DELETA/ATUALIZA E ATUALIZA STATUS) =====
 // ===== FUNÇÃO PARA REMOVER ITEM =====
-async function removerItemDireto(id) {
+function pedidoPodeRemoverTodas(group) {
+    return group.some((pedido) => pedido.status !== 'cancelado');
+}
+
+async function removerGrupoPedidoDireto(...ids) {
+    if (!mesaSelecionada || !ids.length) return;
+    if (!window.confirm('Remover todas as unidades deste produto?')) return;
+    try {
+        for (const id of ids) {
+            const response = await apiFetch(`${API_BASE_URL}/pedidos/${Number(id)}`, { method: 'DELETE' });
+            if (!response.ok) {
+                const data = await response.json().catch(() => ({}));
+                throw new Error(data.error || `Erro ao remover pedido (${response.status})`);
+            }
+        }
+        abrirMesa(mesaSelecionada);
+    } catch (error) {
+        alert('Erro ao remover pedido: ' + error.message);
+    }
+}
+
+async function removerItemDireto(id, quantidade = 1) {
     if (!mesaSelecionada) return;
 
     const index = mesaSelecionada.pedidos.findIndex(p => Number(p.pedido_id) === Number(id));
     if (index === -1) return;
 
     const pedido = mesaSelecionada.pedidos[index];
-    const novaQuantidade = pedido.quantidade - 1;
-
     try {
-        if (novaQuantidade > 0 && pedido.status === 'pendente') {
-            const response = await apiFetch(`${API_BASE_URL}/pedidos/${pedido.pedido_id}`, {
-                method: 'PUT',
+        if (quantidade === null && !window.confirm(`Remover todas as ${pedido.quantidade} unidades de ${pedido.nome}?`)) return;
+        const response = await apiFetch(`${API_BASE_URL}/pedidos/${pedido.pedido_id}`, {
+            method: 'DELETE',
+            ...(quantidade === null ? {} : {
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ quantidade: novaQuantidade })
-            });
-            if (!response.ok) {
-                const data = await response.json().catch(() => ({}));
-                throw new Error(data.error || `Erro ao atualizar pedido (${response.status})`);
-            }
-            pedido.quantidade = novaQuantidade;
-        } else {
-            const response = await apiFetch(`${API_BASE_URL}/pedidos/${pedido.pedido_id}`, {
-                method: 'DELETE'
-            });
-            if (!response.ok) {
-                const data = await response.json().catch(() => ({}));
-                throw new Error(data.error || `Erro ao remover pedido (${response.status})`);
-            }
-            mesaSelecionada.pedidos.splice(index, 1);
+                body: JSON.stringify({ quantidade })
+            })
+        });
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.error || `Erro ao remover pedido (${response.status})`);
         }
 
         abrirMesa(mesaSelecionada);

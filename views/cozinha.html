@@ -13,11 +13,14 @@
                 <h1>Cozinha</h1>
             </div>
             <div class="topbar-actions">
+                <span id="soundStatus" class="sound-status" role="status">Som desativado</span>
+                <button id="soundToggle" class="sound-toggle" type="button" aria-pressed="false">Ativar som</button>
                 <span id="statusBadge" class="status">Conectando...</span>
                 <button id="logoutButton" class="logout-button" type="button">Sair</button>
             </div>
         </header>
 
+        <div id="orderNotifications" class="order-notifications" role="status" aria-live="polite" hidden></div>
         <div id="accessDenied" class="access-denied">
             Acesso restrito à cozinha. Use um usuário com perfil de cozinha.
         </div>
@@ -60,6 +63,7 @@
     </div>
 
     <script src="/js/auth-client.js"></script>
+    <script src="/js/notifications.js"></script>
     <script src="/js/cozinha.js"></script>
 </body>
 </html>

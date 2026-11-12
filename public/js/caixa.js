@@ -6,6 +6,7 @@ const state = {
   closing: false,
   pendingClose: null,
   selectedItemIds: null,
+  selectedItemQuantities: new Map(),
   selectionPausedUntil: 0,
   selectionVersion: 0
 };
@@ -83,20 +84,28 @@ async function loadAccounts(refreshSelectedDetail = true) {
 
 async function loadCashReport() {
   try {
-    const response = await api(`${API_BASE_URL}/caixa/relatorio`);
+    const selectedDate = byId('reportDate').value;
+    const dateQuery = selectedDate ? `?data=${encodeURIComponent(selectedDate)}` : '';
+    const response = await api(`${API_BASE_URL}/caixa/relatorio${dateQuery}`);
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       throw new Error(data.error || `Falha ao consultar relatório (${response.status})`);
     }
     const report = await response.json();
+    if (!selectedDate) byId('reportDate').value = report.data;
     byId('cashReceived').textContent = money(report.total_dinheiro);
+    byId('reportGeneralTotal').textContent = money(report.total_geral);
+    byId('reportDateLabel').textContent = `Fechamentos de ${new Date(`${report.data}T00:00:00`).toLocaleDateString('pt-BR')}`;
+    byId('paymentTotals').innerHTML = (report.totais_por_forma || []).map((entry) => `
+      <div class="payment-total">${escapeHtml(PAYMENT_LABELS[entry.forma_pagamento] || entry.forma_pagamento)}: ${money(entry.total)}</div>
+    `).join('') || '<div class="muted">Sem pagamentos na data selecionada.</div>';
     const host = byId('closedAccounts');
     if (!report.fechamentos.length) {
-      host.innerHTML = '<div class="empty">Nenhuma conta fechada ainda.</div>';
+      host.innerHTML = '<div class="empty">Não há fechamentos na data selecionada.</div>';
     } else {
       host.innerHTML = report.fechamentos.map((account) => {
         const payments = (account.pagamentos || []).map((payment) =>
-          `${escapeHtml(PAYMENT_LABELS[payment.forma_pagamento] || payment.forma_pagamento)} ${money(payment.valor)}${Number(payment.troco) > 0 ? ` (troco ${money(payment.troco)})` : ''}`
+          `${escapeHtml(PAYMENT_LABELS[payment.forma_pagamento] || payment.forma_pagamento)} ${money(payment.valor)}${payment.valor_recebido !== null && payment.valor_recebido !== undefined ? ` (recebido ${money(payment.valor_recebido)})` : ''}${Number(payment.troco) > 0 ? ` (troco ${money(payment.troco)})` : ''}`
         ).join(' · ');
         const garcons = (account.garcons || []).filter(Boolean).join(', ') || 'Não informado';
         return `
@@ -113,6 +122,7 @@ async function loadCashReport() {
         `;
       }).join('');
     }
+
     byId('reportUpdated').textContent = `Atualizado às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
   } catch (error) {
     byId('closedAccounts').innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
@@ -165,12 +175,23 @@ async function loadDetail(mesaId) {
     }
     const itemIds = state.detail.itens.map((item) => Number(item.pedido_item_id));
     if (state.pendingClose?.body.item_ids) {
-      state.selectedItemIds = new Set(state.pendingClose.body.item_ids.map(Number));
+      state.selectedItemQuantities = new Map(itemIds.map((id) => [
+        id,
+        Number(state.pendingClose.body.item_quantities?.[id]
+          ?? (state.pendingClose.body.item_ids.includes(id) ? state.detail.itens.find((item) => Number(item.pedido_item_id) === id).quantidade : 0))
+      ]));
     } else if (sameAccount && state.selectedItemIds) {
-      state.selectedItemIds = new Set(itemIds.filter((id) => state.selectedItemIds.has(id)));
+      state.selectedItemQuantities = new Map(itemIds.map((id) => [
+        id,
+        Math.min(state.selectedItemQuantities.get(id) ?? 0,
+          state.detail.itens.find((item) => Number(item.pedido_item_id) === id).quantidade)
+      ]));
     } else {
-      state.selectedItemIds = new Set(itemIds);
+      state.selectedItemQuantities = new Map(state.detail.itens.map((item) =>
+        [Number(item.pedido_item_id), Number(item.quantidade)]));
     }
+    state.selectedItemIds = new Set([...state.selectedItemQuantities]
+      .filter(([, quantity]) => quantity > 0).map(([id]) => id));
     renderAccounts();
     renderDetail();
   } catch (error) {
@@ -207,10 +228,14 @@ function renderDetail() {
         <input class="item-selection" type="checkbox" data-item-id="${Number(item.pedido_item_id)}" ${state.selectedItemIds?.has(Number(item.pedido_item_id)) ? 'checked' : ''} ${locked ? 'disabled' : ''} aria-label="Selecionar ${escapeHtml(item.produto)}">
         <div><strong>${escapeHtml(item.quantidade)} × ${escapeHtml(item.produto)}</strong>
           <div class="muted">Unitário: ${money(item.preco_unitario)}${item.observacao ? ` · ${escapeHtml(item.observacao)}` : ''}</div>
+          ${Number(item.quantidade_paga) ? `<div class="muted">${Number(item.quantidade_paga)} unidade(s) já paga(s)</div>` : ''}
           <div class="muted">Andamento: ${escapeHtml(item.status)}</div>
           ${item.garcom_nickname ? `<div class="muted">Garçom: ${escapeHtml(item.garcom_nickname)}</div>` : ''}
         </div>
         <strong>${money(item.subtotal)}</strong>
+        <label class="quantity-selection">Unidades
+          <input data-item-quantity="${Number(item.pedido_item_id)}" type="number" min="0" max="${Number(item.quantidade)}" step="1" value="${Number(state.selectedItemQuantities.get(Number(item.pedido_item_id)) || 0)}" ${locked ? 'disabled' : ''} aria-label="Unidades de ${escapeHtml(item.produto)} para fechar">
+        </label>
       </div>
     `).join('')}</div>
     <label class="select-all-items"><input id="selectAllItems" type="checkbox" ${allSelected ? 'checked' : ''} ${locked ? 'disabled' : ''}> Selecionar todos</label>
@@ -227,33 +252,37 @@ function renderDetail() {
             </select>
           </div>
           <div><label for="paymentAmount-${index}">Valor aplicado à conta (R$)</label>
-            <input id="paymentAmount-${index}" data-payment-amount type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(payment.valor ?? '')}" required ${locked ? 'disabled' : ''} />
+            <input id="paymentAmount-${index}" data-payment-amount type="text" inputmode="decimal" placeholder="0,00" value="${escapeHtml(payment.valor ?? '')}" required ${locked ? 'disabled' : ''} />
           </div>
           <div class="cash-received-field" ${payment.forma_pagamento === 'dinheiro' ? '' : 'hidden'}>
             <label for="cashReceived-${index}">Valor recebido em dinheiro (R$)</label>
-            <input id="cashReceived-${index}" data-cash-received type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(payment.valor_recebido ?? payment.valor ?? '')}" ${payment.forma_pagamento === 'dinheiro' ? 'required' : ''} ${locked ? 'disabled' : ''} />
+            <input id="cashReceived-${index}" data-cash-received type="text" inputmode="decimal" placeholder="0,00" value="${escapeHtml(payment.valor_recebido ?? payment.valor ?? '')}" ${payment.forma_pagamento === 'dinheiro' ? 'required' : ''} ${locked ? 'disabled' : ''} />
             <span class="cash-change-hint" data-cash-change aria-live="polite"></span>
           </div>
         </div>
       `).join('')}</div>
       <button class="secondary" id="addPayment" type="button" ${locked ? 'disabled' : ''}>Adicionar pagamento</button>
       <div class="form-row">
-        <div><label for="discount">Desconto (R$)</label><input id="discount" type="number" min="0" step="0.01" value="${escapeHtml(state.pendingClose?.body.desconto ?? 0)}" inputmode="decimal" ${locked ? 'disabled' : ''} /></div>
+        <div><label for="discount">Desconto (R$)</label><input id="discount" type="text" value="${escapeHtml(state.pendingClose?.body.desconto ?? 0)}" inputmode="decimal" placeholder="0,00" ${locked ? 'disabled' : ''} /></div>
       </div>
       <div id="pendingCloseMessage" class="notice" ${state.pendingClose ? '' : 'hidden'}>A confirmação anterior foi perdida. Reenvie sem alterar os dados; a chave evita duplicar o fechamento.</div>
       <button class="primary" type="submit" ${state.closing || !selectionCanClose() ? 'disabled' : ''}>${state.pendingClose ? 'Confirmar fechamento com segurança' : 'Registrar pagamento dos itens selecionados'}</button>
     </form>
   `;
-  const accountTotal = items.reduce((sum, item) => sum + Number(item.subtotal), 0);
-  window.renderAccountSplitCalculator(accountTotal, 'cashierAccountSplit');
+  window.renderAccountSplitCalculator(selectedItemsTotal(), 'cashierAccountSplit');
   byId('selectAllItems').addEventListener('change', (event) => {
     state.selectionPausedUntil = Date.now() + 15000;
     state.selectionVersion += 1;
     state.selectedItemIds = event.currentTarget.checked
       ? new Set(items.map((item) => Number(item.pedido_item_id)))
       : new Set();
+    state.selectedItemQuantities = new Map(items.map((item) =>
+      [Number(item.pedido_item_id), event.currentTarget.checked ? Number(item.quantidade) : 0]));
     byId('detailPanel').querySelectorAll('[data-item-id]').forEach((checkbox) => {
       checkbox.checked = event.currentTarget.checked;
+    });
+    byId('detailPanel').querySelectorAll('[data-item-quantity]').forEach((input) => {
+      input.value = event.currentTarget.checked ? input.max : '0';
     });
     updateSelectionDisplay();
   });
@@ -262,7 +291,12 @@ function renderDetail() {
       state.selectionPausedUntil = Date.now() + 15000;
       state.selectionVersion += 1;
       const id = Number(checkbox.dataset.itemId);
-      if (checkbox.checked) state.selectedItemIds.add(id);
+      const item = items.find((entry) => Number(entry.pedido_item_id) === id);
+      const quantityInput = byId('detailPanel').querySelector(`[data-item-quantity="${id}"]`);
+      const quantity = checkbox.checked ? Number(item.quantidade) : 0;
+      state.selectedItemQuantities.set(id, quantity);
+      quantityInput.value = String(quantity);
+      if (quantity > 0) state.selectedItemIds.add(id);
       else state.selectedItemIds.delete(id);
       const selectAll = byId('selectAllItems');
       selectAll.checked = state.selectedItemIds.size === items.length;
@@ -270,8 +304,27 @@ function renderDetail() {
       updateSelectionDisplay();
     });
   });
+  byId('detailPanel').querySelectorAll('[data-item-quantity]').forEach((input) => {
+    input.addEventListener('input', () => {
+      const id = Number(input.dataset.itemQuantity);
+      const item = items.find((entry) => Number(entry.pedido_item_id) === id);
+      const quantity = Number(input.value);
+      if (!Number.isInteger(quantity) || quantity < 0 || quantity > Number(item.quantidade)) {
+        state.selectedItemQuantities.set(id, 0);
+        state.selectedItemIds.delete(id);
+      } else {
+        state.selectedItemQuantities.set(id, quantity);
+        if (quantity > 0) state.selectedItemIds.add(id);
+        else state.selectedItemIds.delete(id);
+      }
+      const checkbox = byId('detailPanel').querySelector(`[data-item-id="${id}"]`);
+      checkbox.checked = quantity > 0;
+      updateSelectionDisplay();
+    });
+  });
   byId('closeForm').addEventListener('submit', closeAccount);
   byId('discount').addEventListener('input', updateSelectionDisplay);
+  byId('discount').addEventListener('blur', () => window.formatBrazilianMoneyInput(byId('discount')));
   byId('addPayment').addEventListener('click', () => {
     if (state.closing || state.pendingClose) return;
     const index = byId('paymentRows').querySelectorAll('.payment-row').length;
@@ -284,11 +337,11 @@ function renderDetail() {
         </select>
       </div>
       <div><label for="paymentAmount-${index}">Valor aplicado à conta (R$)</label>
-        <input id="paymentAmount-${index}" data-payment-amount type="number" min="0.01" step="0.01" inputmode="decimal" required />
+        <input id="paymentAmount-${index}" data-payment-amount type="text" inputmode="decimal" placeholder="0,00" required />
       </div>
       <div class="cash-received-field">
         <label for="cashReceived-${index}">Valor recebido em dinheiro (R$)</label>
-        <input id="cashReceived-${index}" data-cash-received type="number" min="0.01" step="0.01" inputmode="decimal" required />
+        <input id="cashReceived-${index}" data-cash-received type="text" inputmode="decimal" placeholder="0,00" required />
         <span class="cash-change-hint" data-cash-change aria-live="polite"></span>
       </div>
     `;
@@ -301,9 +354,7 @@ function renderDetail() {
 }
 
 function paymentCents(value) {
-  if (value === '' || value === null || value === undefined) return null;
-  const amount = Number(value);
-  return Number.isFinite(amount) && amount >= 0 ? Math.round(amount * 100) : null;
+  return window.parseBrazilianMoneyCents(value);
 }
 
 function bindPaymentRow(row) {
@@ -311,18 +362,31 @@ function bindPaymentRow(row) {
   const amount = row.querySelector('[data-payment-amount]');
   const received = row.querySelector('[data-cash-received]');
   method.addEventListener('change', updateSelectionDisplay);
-  amount.addEventListener('input', updateSelectionDisplay);
-  received.addEventListener('input', updateSelectionDisplay);
+  amount.addEventListener('input', () => {
+    amount.dataset.manualEdited = 'true';
+    updateSelectionDisplay();
+  });
+  received.addEventListener('input', () => {
+    received.dataset.manualEdited = 'true';
+    updateSelectionDisplay();
+  });
+  amount.addEventListener('blur', () => window.formatBrazilianMoneyInput(amount));
+  received.addEventListener('blur', () => window.formatBrazilianMoneyInput(received));
 }
 
 function selectedItemsTotal() {
-  return (state.detail?.itens || []).reduce((sum, item) =>
-    state.selectedItemIds?.has(Number(item.pedido_item_id)) ? sum + Number(item.subtotal) : sum, 0);
+  const selected = Object.fromEntries(state.selectedItemQuantities);
+  const items = (state.detail?.itens || []).map((item) => ({
+    id: item.pedido_item_id,
+    quantity: Number(item.quantidade),
+    unitPriceCents: Math.round(Number(item.preco_unitario) * 100)
+  }));
+  return window.calculateSelectedSubtotalCents(items, selected) / 100;
 }
 
 function selectionCanClose() {
   const selected = (state.detail?.itens || []).filter((item) =>
-    state.selectedItemIds?.has(Number(item.pedido_item_id)));
+    (state.selectedItemQuantities.get(Number(item.pedido_item_id)) || 0) > 0);
   return selected.length > 0 && selected.every((item) => item.status === 'entregue');
 }
 
@@ -346,15 +410,14 @@ function updateSelectionDisplay() {
       const row = autoRow;
       const amount = row.querySelector('[data-payment-amount]');
       const received = row.querySelector('[data-cash-received]');
-      const oldAmount = paymentCents(amount.value);
       const discountCents = paymentCents(byId('discount').value) || 0;
       const dueCents = Math.max(0, Math.round(selectedItemsTotal() * 100) - discountCents - otherPaymentsCents);
-      const receivedCents = paymentCents(received.value);
-      if (row.querySelector('[data-payment-method]').value === 'dinheiro'
-        && (receivedCents === null || receivedCents === oldAmount)) {
-        received.value = (dueCents / 100).toFixed(2);
+      if (row.querySelector('[data-payment-method]').value === 'dinheiro' && !received.dataset.manualEdited) {
+        received.value = (dueCents / 100).toFixed(2).replace('.', ',');
       }
-      amount.value = (dueCents / 100).toFixed(2);
+      if (!amount.dataset.manualEdited) {
+        amount.value = (dueCents / 100).toFixed(2).replace('.', ',');
+      }
     }
   }
   for (const row of rows) {
@@ -366,6 +429,8 @@ function updateSelectionDisplay() {
     const allocatedCents = paymentCents(amount.value);
     cashFields.hidden = !isCash;
     received.required = isCash;
+    amount.setCustomValidity(allocatedCents === null || allocatedCents <= 0
+      ? 'Informe um valor válido maior que zero.' : '');
     received.setCustomValidity(isCash && (receivedCents === null || allocatedCents === null || receivedCents < allocatedCents)
       ? 'Informe um valor recebido igual ou maior que o valor pago em dinheiro.'
       : '');
@@ -379,10 +444,14 @@ function updateSelectionDisplay() {
       hint.classList.toggle('error', changeCents < 0);
     }
   }
+  const discountInput = byId('discount');
+  discountInput.setCustomValidity(discountInput.value.trim() !== '' && paymentCents(discountInput.value) === null
+    ? 'Informe um desconto válido.' : '');
   const total = byId('selectedTotal');
   const submit = byId('closeForm')?.querySelector('[type="submit"]');
   const notice = byId('selectionNotice');
   if (total) total.textContent = money(selectedItemsTotal());
+  window.updateAccountSplitCalculator('cashierAccountSplit', selectedItemsTotal());
   if (submit) submit.disabled = state.closing || !selectionCanClose();
   if (notice) {
     const blockedCount = (state.detail?.itens || []).filter((item) =>
@@ -418,16 +487,20 @@ function readCloseBody() {
     const method = row.querySelector('[data-payment-method]').value;
     const payment = {
       forma_pagamento: method,
-      valor: Number(row.querySelector('[data-payment-amount]').value)
+      valor: paymentCents(row.querySelector('[data-payment-amount]').value) / 100
     };
-    if (method === 'dinheiro') payment.valor_recebido = Number(row.querySelector('[data-cash-received]').value);
+    if (method === 'dinheiro') {
+      payment.valor_recebido = (paymentCents(row.querySelector('[data-cash-received]').value) ?? 0) / 100;
+    }
     return payment;
   });
   return {
     mesa_id: Number(state.selectedId),
     item_ids: [...(state.selectedItemIds || [])].sort((a, b) => a - b),
+    item_quantities: Object.fromEntries([...state.selectedItemQuantities]
+      .filter(([, quantity]) => quantity > 0).map(([id, quantity]) => [id, quantity])),
     pagamentos: payments,
-    desconto: Number(byId('discount').value || 0)
+    desconto: (paymentCents(byId('discount').value) ?? 0) / 100
   };
 }
 
@@ -486,9 +559,7 @@ async function closeAccount(event) {
   event.preventDefault();
   if (!state.detail || state.closing || !selectionCanClose()) return;
   let submission = getPendingClose();
-  const body = submission && !Array.isArray(submission.body.item_ids)
-    ? submission.body
-    : readCloseBody();
+  const body = submission ? submission.body : readCloseBody();
   if (submission && JSON.stringify(submission.body) !== JSON.stringify(body)) {
     message('Há uma tentativa sem confirmação. Reenvie os mesmos pagamentos e desconto antes de alterá-los.', 'error');
     return;
@@ -506,6 +577,12 @@ byId('accounts').addEventListener('click', (event) => {
   if (button) loadDetail(button.dataset.accountId);
 });
 byId('refresh').addEventListener('click', () => Promise.all([loadAccounts(), loadCashReport()]));
+byId('reportDate').addEventListener('change', loadCashReport);
+byId('reportToday').addEventListener('click', () => {
+  byId('reportDate').value = '';
+  loadCashReport();
+});
+byId('printReport').addEventListener('click', () => window.print());
 loadAccounts();
 loadCashReport();
 setInterval(() => Promise.all([loadAccounts(false), loadCashReport()]), 10000);

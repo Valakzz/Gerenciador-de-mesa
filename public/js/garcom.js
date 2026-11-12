@@ -8,8 +8,10 @@ const state = {
   pedidos: [],
   meusPedidos: [],
   myOrdersLoading: false,
-  myOrdersInitialized: false,
-  previousMyOrderStatuses: new Map(),
+  notificationCursor: null,
+  pollingNotifications: false,
+  processedNotificationIds: new Set(),
+  readyNotifications: [],
   cart: [],
   pendingSubmission: null,
   submitting: false
@@ -95,12 +97,21 @@ function renderTables() {
     container.innerHTML = '<div class="empty">Nenhuma mesa cadastrada.</div>';
     return;
   }
-  container.innerHTML = state.mesas.map((mesa) => `
-    <button class="mesa ${mesa.status === 'ocupada' ? 'occupied' : 'free'}" type="button" data-table-id="${Number(mesa.id)}">
+  container.innerHTML = state.mesas.map((mesa) => {
+    const visualState = mesa.estado_visual || (mesa.status === 'ocupada' ? 'ocupada' : 'livre');
+    const stateLabel = {
+      livre: 'Livre',
+      ocupada: 'Ocupada',
+      inativa: `Sem pedidos há ${Number(mesa.minutos_sem_pedido)} min`,
+      fechamento_pendente: 'Conta impressa / parcial'
+    }[visualState] || 'Livre';
+    return `
+    <button class="mesa ${visualState}" type="button" data-table-id="${Number(mesa.id)}">
       <strong>Mesa ${escapeHtml(mesa.numero)}</strong>
-      <span>${mesa.status === 'ocupada' ? 'Ocupada' : 'Livre'}</span>
+      <span>${escapeHtml(stateLabel)}</span>
     </button>
-  `).join('');
+  `;
+  }).join('');
 }
 
 // Carrega produtos e categorias e prepara o filtro do cardápio.
@@ -283,28 +294,55 @@ async function loadMyOrders() {
       ? `${readyOrderIds.size} ${readyOrderIds.size === 1 ? 'pedido pronto' : 'pedidos prontos'}`
       : '';
     readyCount.hidden = readyOrderIds.size === 0;
-    const nextStatuses = new Map(orders.map((order) => [Number(order.id), order.status]));
-    const notifications = state.myOrdersInitialized
-      ? [...new Map(orders.filter((order) => order.status === 'pronto'
-        && state.previousMyOrderStatuses.get(Number(order.id)) !== 'pronto')
-        .map((order) => [Number(order.pedido_cabecalho_id), order])).values()]
-      : [];
     state.meusPedidos = orders;
-    state.previousMyOrderStatuses = nextStatuses;
-    state.myOrdersInitialized = true;
     renderMyOrders();
     element('myOrdersUpdated').textContent = `Atualizado às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
-    if (notifications.length) {
-      element('readyOrderNotifications').textContent = notifications.map((order) =>
-        `Pedido #${order.pedido_cabecalho_id} da Mesa ${order.mesa_numero} está pronto para entrega!`
-      ).join(' ');
-      element('readyOrderNotifications').hidden = false;
-    }
   } catch (error) {
     element('myOrders').innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
     element('myOrdersUpdated').textContent = 'Falha ao atualizar';
   } finally {
     state.myOrdersLoading = false;
+  }
+}
+
+function showReadyOrderNotification(event) {
+  state.readyNotifications = [
+    `Pedido #${event.pedido_id} da Mesa ${event.mesa_numero} está pronto para entrega!`,
+    ...state.readyNotifications
+  ].slice(0, 5);
+  const banner = element('readyOrderNotifications');
+  banner.textContent = state.readyNotifications.join(' ');
+  banner.hidden = false;
+  window.restaurantSounds.enqueue(event);
+}
+
+async function pollOrderNotifications() {
+  if (state.pollingNotifications) return;
+  state.pollingNotifications = true;
+  try {
+    const cursor = state.notificationCursor === null
+      ? ''
+      : `?cursor=${encodeURIComponent(state.notificationCursor)}`;
+    const response = await api(`${API_BASE_URL}/pedidos/notificacoes${cursor}`);
+    if (!response.ok) throw new Error(`Falha ao consultar notificações (${response.status})`);
+    const payload = await response.json();
+    state.notificationCursor = String(payload.cursor);
+    let hasReadyOrders = false;
+    for (const event of payload.events || []) {
+      const eventId = String(event.id);
+      if (state.processedNotificationIds.has(eventId)) continue;
+      state.processedNotificationIds.add(eventId);
+      if (state.processedNotificationIds.size > 2000) {
+        state.processedNotificationIds.delete(state.processedNotificationIds.values().next().value);
+      }
+      showReadyOrderNotification(event);
+      hasReadyOrders = true;
+    }
+    if (hasReadyOrders) await loadMyOrders();
+  } catch (error) {
+    console.error(error);
+  } finally {
+    state.pollingNotifications = false;
   }
 }
 
@@ -341,7 +379,10 @@ function addToCart(productId, quantityValue, noteValue) {
     showMessage('A observação pode ter no máximo 500 caracteres.', 'error');
     return false;
   }
-  state.cart.push({ comida_id: Number(product.id), nome: product.nome, quantidade: quantity, observacao: note });
+  const existingLine = state.cart.find((line) =>
+    line.comida_id === Number(product.id) && line.observacao === note);
+  if (existingLine) existingLine.quantidade += quantity;
+  else state.cart.push({ comida_id: Number(product.id), nome: product.nome, quantidade: quantity, observacao: note });
   renderCart();
   showMessage(`${product.nome} adicionado à revisão.`);
   return true;
@@ -509,9 +550,11 @@ element('waiterNickname').value = sessionStorage.getItem(WAITER_NICKNAME_KEY) ||
 document.addEventListener('DOMContentLoaded', () => {
   loadTables();
   loadMyOrders();
+  pollOrderNotifications();
 });
 setInterval(() => {
   if (state.mesa) refreshTableOrders();
   else loadTables();
   loadMyOrders();
 }, 5000);
+setInterval(pollOrderNotifications, 2000);
