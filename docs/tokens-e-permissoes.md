@@ -1,12 +1,12 @@
 # Tokens e permissões
 
-O sistema usa três tokens Bearer compartilhados por função, configurados no ambiente do servidor. A página solicita o token na primeira chamada à API e o mantém apenas na sessão daquela rota. O botão **Sair** apaga o token daquela tela após confirmação; abrir ou recarregar a rota solicitará um token novamente.
+O sistema usa três tokens Bearer compartilhados por função, configurados no ambiente do servidor. A página abre uma janela de login na primeira chamada à API (no atendimento, pedindo também o apelido do garçom) e mantém o token apenas na sessão daquela rota. Se o token for recusado (401), a janela é exibida novamente; nas telas administrativas, o mesmo ocorre quando o token não tem perfil de administrador (403). O botão **Sair** apaga o token daquela tela após confirmação; abrir ou recarregar a rota solicitará um token novamente.
 
 | Variável | Tela/uso | Permissões |
 | --- | --- | --- |
 | `GARCOM_TOKEN` | Atendimento (`/garcom`) | Consultar mesas e cardápio; criar pedidos vinculados ao apelido da sessão; consultar "Meus pedidos" (incluindo pedidos abertos lançados pela Administração); confirmar pedidos próprios prontos e pedidos prontos da Administração sem restrição de apelido; alterar quantidade e cancelar itens permitidos. |
 | `COZINHA_TOKEN` | Cozinha (`/cozinha`) | Consultar pedidos de preparo e atualizar itens para "Em preparo" ou "Pronto". Não pode confirmar entregas. |
-| `ADMIN_TOKEN` | Gerenciador (`/gerenciador`) e caixa (`/caixa`) | Todas as permissões administrativas: administrar mesas e pedidos, calcular divisão informativa da conta, operar o caixa, consultar fechamentos e relatórios e acessar apelidos dos garçons. |
+| `ADMIN_TOKEN` | Gerenciador (`/gerenciador`), caixa (`/caixa`) e estoque (`/estoque`) | Todas as permissões administrativas: administrar mesas e pedidos, calcular divisão informativa da conta, operar o caixa, consultar fechamentos e relatórios e acessar apelidos dos garçons. |
 
 Configure somente essas três variáveis no ambiente do servidor e mantenha valores longos e diferentes. `CAIXA_TOKEN` e `GERENCIA_TOKEN` deixaram de ser usados: suas funções foram incorporadas ao `ADMIN_TOKEN`. Remova as antigas configurações do ambiente. O servidor valida o token Bearer e determina o papel; valores de papel enviados pelo navegador não são aceitos como identidade.
 
@@ -20,4 +20,4 @@ A tela "Meus pedidos" atualiza automaticamente e mostra um aviso quando um pedid
 
 O mapa do gerenciador calcula o estado pelas contas abertas: cinza para mesa livre, verde para atendimento normal, amarelo após 30 minutos sem novo pedido e vermelho para impressão ou fechamento parcial, com vermelho tendo prioridade. O horário do último pedido vem do banco, portanto o alerta permanece consistente após recargas e em outros dispositivos.
 
-Em uma base existente, aplique `database/garcom-nickname-migration.sql` e `database/mesa-status-e-troco-migration.sql` uma vez cada. Em uma base nova, use `database/schema.sql` (ou o esquema equivalente `database/Restaurante_gerenciadorDeMesas.sql`), que inclui os campos e a tabela necessários. A última impressão permanece registrada durante o atendimento e é apagada quando a mesa fica livre; fechamentos parciais são derivados dos itens já vinculados ao histórico. O valor recebido e o troco são persistidos junto ao pagamento em dinheiro; o valor registrado como pagamento continua sendo apenas o valor efetivamente aplicado à conta.
+Em qualquer base (nova ou existente), execute `npm run db:migrate`: as migrations pendentes são aplicadas em ordem e registradas em `schema_migrations`. A última impressão permanece registrada durante o atendimento e é apagada quando a mesa fica livre; fechamentos parciais são derivados dos itens já vinculados ao histórico. O valor recebido e o troco são persistidos junto ao pagamento em dinheiro; o valor registrado como pagamento continua sendo apenas o valor efetivamente aplicado à conta.

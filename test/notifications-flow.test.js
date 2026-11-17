@@ -56,7 +56,7 @@ test("PostgreSQL + web API: notificações de pedido novas e transição única 
   );
   assert.deepEqual(afterReplay.body.events, []);
 
-  const firstItemId = created.body.pedidos[0].id;
+  const firstItemId = created.body.pedidos.find((item) => Number(item.comida_id) === app.comida).id;
   for (const status of ["em_preparo", "pronto"]) {
     const updated = await app.json(`/pedidos/${firstItemId}`, {
       role: "cozinha",
@@ -73,15 +73,9 @@ test("PostgreSQL + web API: notificações de pedido novas e transição única 
   assert.equal(ready.body.events[0].tipo, "pedido_pronto");
   assert.equal(ready.body.events[0].pedido_id, String(created.body.pedido.id));
 
-  const secondItemId = created.body.pedidos[1].id;
-  for (const status of ["em_preparo", "pronto"]) {
-    const updated = await app.json(`/pedidos/${secondItemId}`, {
-      role: "cozinha",
-      method: "PUT",
-      body: JSON.stringify({ status })
-    });
-    assert.equal(updated.response.status, 200, JSON.stringify(updated.body));
-  }
+  // Bebidas são entregues automaticamente e não geram um segundo evento de pedido pronto.
+  const beverageItem = created.body.pedidos.find((item) => Number(item.comida_id) === app.bebida);
+  assert.equal(beverageItem.status, "entregue");
   const afterSecondItem = await app.json(
     `/pedidos/notificacoes?cursor=${ready.body.cursor}`,
     { role: "garcom", headers: waiterHeaders }

@@ -1,4 +1,4 @@
-const MANAGER_CASHIER_API_URL = window.location.origin;
+const MANAGER_CASHIER_API_URL = window.AppUtils.API_BASE_URL;
 const MANAGER_CASHIER_PAYMENT_LABELS = {
   dinheiro: 'Dinheiro',
   cartao_debito: 'Cartão de débito',
@@ -13,14 +13,8 @@ let managerCheckoutSubmitting = false;
 let managerCheckoutSelectedItemIds = new Set();
 let managerCheckoutSelectedItemQuantities = new Map();
 
-function escapeManagerCashierHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  })[char]);
-}
-function formatManagerCashierMoney(value) {
-  return Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-}
+const escapeManagerCashierHtml = window.AppUtils.escapeHtml;
+const formatManagerCashierMoney = window.AppUtils.formatMoney;
 
 function managerCheckoutStorageKey(mesaId) {
   return `pending-close:${mesaId}`;
@@ -86,7 +80,7 @@ function renderManagerCheckout() {
         <fieldset ${locked ? 'disabled' : ''}>
           <legend>Pagamentos declarados</legend>
           <div id="managerPaymentRows">
-            ${payments.map((payment, index) => `
+            ${payments.map((payment) => `
               <div class="manager-payment-row">
                 <label>Forma de pagamento
                   <select data-payment-method required>
@@ -356,7 +350,7 @@ async function abrirCaixaMesa(mesaId) {
       .filter(([, quantity]) => quantity > 0).map(([id]) => id));
     renderManagerCheckout();
   } catch (error) {
-    panel.innerHTML = `<div class="loading error">${escapeManagerCashierHtml(error.message)}</div><button class="btn-voltar" type="button" onclick="abrirMesa(mesaSelecionada)">Voltar à mesa</button>`;
+    panel.innerHTML = `<div class="loading error">${escapeManagerCashierHtml(error.message)}</div><button class="btn-voltar" type="button" data-action="voltar-mesa">Voltar à mesa</button>`;
   }
 }
 

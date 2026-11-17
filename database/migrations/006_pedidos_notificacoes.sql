@@ -1,4 +1,3 @@
-BEGIN;
 
 CREATE TABLE IF NOT EXISTS pedidos_notificacoes (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -18,4 +17,3 @@ CREATE TABLE IF NOT EXISTS pedidos_notificacoes (
     CONSTRAINT pedidos_notificacoes_pedido_tipo_unico UNIQUE (tipo, pedido_id)
 );
 
-COMMIT;

@@ -1,0 +1,357 @@
+import { createHash } from "node:crypto";
+import { database } from "../config/database.js";
+import { httpError } from "../lib/errors.js";
+import { withTransaction } from "../lib/transaction.js";
+import { formatMoney, parseCurrencyCents, parsePositiveInteger, requireIdempotencyKey } from "../lib/validators.js";
+import {
+    finalizeOrderIfNoOpenItems,
+    getTableAndLock,
+    hasOpenItems,
+    OPEN_QTY,
+    PAID_QTY,
+    reserveIdempotencyKey,
+    setMesaStatusFromOpenOrders,
+    storeIdempotentResponse
+} from "./orderState.js";
+
+const PAYMENT_METHODS = new Set(["dinheiro", "cartao_debito", "cartao_credito", "pix"]);
+
+export async function listOpenAccounts() {
+    const result = await database.query(`
+        SELECT m.id AS mesa_id, m.numero AS mesa_numero, m.status AS mesa_status,
+               COALESCE(SUM(${OPEN_QTY}) FILTER (WHERE pi.status_preparo <> 'cancelado'), 0)::int AS itens,
+               COUNT(pi.id) FILTER (WHERE pi.status_preparo NOT IN ('cancelado', 'entregue')
+                   AND ${OPEN_QTY} > 0)::int AS itens_bloqueando_fechamento,
+               COALESCE(SUM(pi.preco_unitario_snapshot * ${OPEN_QTY})
+                   FILTER (WHERE pi.status_preparo = 'entregue'), 0)::numeric(12,2) AS total
+        FROM mesas m
+        JOIN pedidos p ON p.mesa_id = m.id AND p.status = 'aberto'
+        JOIN pedido_itens pi ON pi.pedido_id = p.id
+        GROUP BY m.id, m.numero, m.status
+        HAVING SUM(${OPEN_QTY}) FILTER (WHERE pi.status_preparo <> 'cancelado') > 0
+        ORDER BY m.numero
+    `);
+    return result.rows.map((row) => ({ ...row, total: Number(row.total) }));
+}
+
+export async function getAccountDetail(mesaId, { includeWaiter }) {
+    const mesaResult = await database.query("SELECT id, numero, status FROM mesas WHERE id = $1", [mesaId]);
+    if (!mesaResult.rows[0]) throw httpError("Mesa não encontrada", 404);
+    const result = await database.query(`
+        SELECT p.id AS pedido_cabecalho_id, pi.id AS pedido_item_id,
+               pi.comida_id, pi.produto_nome_snapshot AS produto,
+               pi.quantidade AS quantidade_original,
+               pi.quantidade_cancelada,
+               ${PAID_QTY}::int AS quantidade_paga,
+               ${OPEN_QTY} AS quantidade,
+               pi.preco_unitario_snapshot AS preco_unitario,
+               pi.preco_unitario_snapshot * ${OPEN_QTY} AS subtotal,
+               pi.observacao, pi.status_preparo AS status, pi.criado_em,
+               CASE WHEN $2::boolean THEN p.garcom_nickname END AS garcom_nickname
+        FROM pedidos p JOIN pedido_itens pi ON pi.pedido_id = p.id
+        WHERE p.mesa_id = $1 AND p.status = 'aberto'
+          AND pi.status_preparo <> 'cancelado'
+          AND ${OPEN_QTY} > 0
+        ORDER BY p.criado_em, p.id, pi.id
+    `, [mesaId, includeWaiter]);
+    if (!result.rows.length) throw httpError("Conta aberta não encontrada", 404);
+    const items = result.rows.map((row) => ({
+        ...row,
+        quantidade: Number(row.quantidade),
+        preco_unitario: Number(row.preco_unitario),
+        subtotal: Number(row.subtotal)
+    }));
+    const dueCents = items.reduce((sum, item) => item.status === "entregue"
+        ? sum + parseCurrencyCents(item.preco_unitario, "Preço registrado", { allowZero: false }) * item.quantidade
+        : sum, 0);
+    const blockers = items.filter((item) => item.status !== "entregue").length;
+    return {
+        mesa: mesaResult.rows[0],
+        itens: items,
+        subtotal_entregue: dueCents / 100,
+        total: dueCents / 100,
+        itens_bloqueando_fechamento: blockers,
+        pode_fechar: blockers === 0
+    };
+}
+
+async function resolveReportDate(rawDate) {
+    if (rawDate === undefined) {
+        return (await database.query("SELECT CURRENT_DATE::text AS today")).rows[0].today;
+    }
+    const parsed = typeof rawDate === "string" ? new Date(`${rawDate}T00:00:00.000Z`) : null;
+    if (typeof rawDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+        || Number.isNaN(parsed?.getTime())
+        || parsed.toISOString().slice(0, 10) !== rawDate) {
+        throw httpError("Informe uma data válida no formato AAAA-MM-DD", 400);
+    }
+    return rawDate;
+}
+
+export async function getCashReport(rawDate, { includeWaiters }) {
+    const reportDate = await resolveReportDate(rawDate);
+    const dayFilter = "h.criado_em >= $1::date AND h.criado_em < $1::date + INTERVAL '1 day'";
+    const [historyResult, cashResult, paymentTotals] = await Promise.all([
+        database.query(`
+            SELECT h.id, h.numero_mesa_snapshot AS mesa_numero,
+                   h.subtotal_bruto AS subtotal, h.desconto, h.total, h.criado_em,
+                   COALESCE((
+                       SELECT json_agg(json_build_object(
+                           'forma_pagamento', pd.forma_pagamento,
+                           'valor', pd.valor,
+                           'valor_recebido', pd.valor_recebido,
+                           'troco', pd.troco
+                       ) ORDER BY pd.id)
+                       FROM pagamentos_declarados pd
+                       WHERE pd.historico_id = h.id
+                   ), '[]'::json) AS pagamentos,
+                   COALESCE((
+                       SELECT json_agg(DISTINCT p.garcom_nickname ORDER BY p.garcom_nickname)
+                       FROM historico_itens hi
+                       JOIN pedido_itens pi ON pi.id = hi.pedido_item_id
+                       JOIN pedidos p ON p.id = pi.pedido_id
+                       WHERE hi.historico_id = h.id
+                   ), '[]'::json) AS garcons
+            FROM historico_pedidos h
+            WHERE ${dayFilter}
+            ORDER BY h.criado_em DESC, h.id DESC
+        `, [reportDate]),
+        database.query(`
+            SELECT COALESCE(SUM(valor), 0)::numeric(12, 2) AS total_dinheiro
+            FROM pagamentos_declarados pd
+            JOIN historico_pedidos h ON h.id = pd.historico_id
+            WHERE pd.forma_pagamento = 'dinheiro' AND ${dayFilter}
+        `, [reportDate]),
+        database.query(`
+            SELECT pd.forma_pagamento, COALESCE(SUM(pd.valor), 0)::numeric(12, 2) AS total
+            FROM pagamentos_declarados pd
+            JOIN historico_pedidos h ON h.id = pd.historico_id
+            WHERE ${dayFilter}
+            GROUP BY pd.forma_pagamento ORDER BY pd.forma_pagamento
+        `, [reportDate])
+    ]);
+    return {
+        data: reportDate,
+        total_dinheiro: Number(cashResult.rows[0].total_dinheiro),
+        total_geral: historyResult.rows.reduce((sum, row) => sum + Number(row.total), 0),
+        totais_por_forma: paymentTotals.rows.map((row) => ({
+            forma_pagamento: row.forma_pagamento,
+            total: Number(row.total)
+        })),
+        fechamentos: historyResult.rows.map((row) => ({
+            ...row,
+            subtotal: Number(row.subtotal),
+            desconto: Number(row.desconto),
+            total: Number(row.total),
+            pagamentos: row.pagamentos,
+            garcons: includeWaiters ? row.garcons : []
+        }))
+    };
+}
+
+function normalizePayments(rawPayments) {
+    if (!Array.isArray(rawPayments) || rawPayments.length > 10) throw httpError("Informe uma lista válida de pagamentos", 400);
+    return rawPayments.map((entry, index) => {
+        const method = String(entry?.forma_pagamento || "").trim().toLowerCase();
+        if (!PAYMENT_METHODS.has(method)) throw httpError(`Forma de pagamento inválida no item ${index + 1}`, 400);
+        const amountCents = parseCurrencyCents(entry?.valor, `Valor do pagamento ${index + 1}`, { allowZero: false });
+        if (method !== "dinheiro" && entry?.valor_recebido !== undefined) {
+            throw httpError(`Valor recebido só se aplica a pagamentos em dinheiro (item ${index + 1})`, 400);
+        }
+        const receivedCents = method === "dinheiro"
+            ? entry?.valor_recebido === undefined
+                ? amountCents
+                : parseCurrencyCents(entry.valor_recebido, `Valor recebido ${index + 1}`, { allowZero: false })
+            : null;
+        if (receivedCents !== null && receivedCents < amountCents) {
+            throw httpError(`O valor recebido em dinheiro no item ${index + 1} é insuficiente`, 400);
+        }
+        return {
+            forma_pagamento: method,
+            valor_centavos: amountCents,
+            valor_recebido_centavos: receivedCents,
+            troco_centavos: receivedCents === null ? 0 : receivedCents - amountCents
+        };
+    }).sort((a, b) => a.forma_pagamento.localeCompare(b.forma_pagamento)
+        || a.valor_centavos - b.valor_centavos
+        || (a.valor_recebido_centavos ?? 0) - (b.valor_recebido_centavos ?? 0));
+}
+
+/** Valida a seleção de itens/quantidades do corpo do fechamento. `itemIds === null` = conta inteira. */
+function parseSelection(requestedItemIds, requestedQuantities) {
+    if (requestedItemIds !== undefined && (!Array.isArray(requestedItemIds) || !requestedItemIds.length)) {
+        throw httpError("Selecione ao menos um item para fechar", 400);
+    }
+    if (requestedQuantities !== undefined && (!requestedQuantities || typeof requestedQuantities !== "object"
+        || Array.isArray(requestedQuantities))) {
+        throw httpError("Informe quantidades válidas para os itens selecionados", 400);
+    }
+    const quantityEntries = requestedQuantities === undefined ? [] : Object.entries(requestedQuantities)
+        .map(([id, quantity]) => [parsePositiveInteger(id, "item_quantities"), parsePositiveInteger(quantity, "item_quantities")]);
+    if (requestedQuantities !== undefined && !quantityEntries.length) {
+        throw httpError("Selecione ao menos uma unidade para fechar", 400);
+    }
+    if (new Set(quantityEntries.map(([id]) => id)).size !== quantityEntries.length) {
+        throw httpError("A seleção contém itens duplicados", 400);
+    }
+    const quantitiesByItem = new Map(quantityEntries);
+    const requestedIds = requestedItemIds === undefined
+        ? quantityEntries.map(([id]) => id)
+        : requestedItemIds.map((id) => parsePositiveInteger(id, "item_ids"));
+    const itemIds = requestedItemIds === undefined && requestedQuantities === undefined
+        ? null
+        : [...new Set(requestedIds)].sort((a, b) => a - b);
+    if (itemIds && requestedItemIds && itemIds.length !== requestedItemIds.length) {
+        throw httpError("A lista de itens selecionados contém duplicatas", 400);
+    }
+    if (quantitiesByItem.size && itemIds?.some((id) => !quantitiesByItem.has(id))) {
+        throw httpError("Informe a quantidade para cada item selecionado", 400);
+    }
+    if (itemIds && [...quantitiesByItem.keys()].some((id) => !itemIds.includes(id))) {
+        throw httpError("A seleção contém quantidades para itens não selecionados", 400);
+    }
+    if (!itemIds && quantitiesByItem.size) throw httpError("Selecione itens para fechar", 400);
+    return { itemIds, quantitiesByItem };
+}
+
+/**
+ * Fecha a conta (inteira ou parcial) de forma atômica e idempotente.
+ * Retorna `{ status, body }` com 201 para um novo fechamento e 200 para repetição
+ * ou quando não havia nada a cobrar.
+ */
+export async function closeAccount({ body, idempotencyKey: rawKey }) {
+    const mesaId = parsePositiveInteger(body?.mesa_id, "mesa_id");
+    const discountCents = parseCurrencyCents(body?.desconto ?? 0, "Desconto");
+    const payments = normalizePayments(body?.pagamentos);
+    const { itemIds, quantitiesByItem } = parseSelection(body?.item_ids, body?.item_quantities);
+    const idempotencyKey = requireIdempotencyKey(rawKey);
+
+    const closeIdentity = { mesa_id: mesaId, desconto_centavos: discountCents, pagamentos: payments };
+    if (itemIds) closeIdentity.item_ids = itemIds;
+    if (quantitiesByItem.size) closeIdentity.item_quantities = [...quantitiesByItem.entries()];
+    const fingerprint = createHash("sha256").update(JSON.stringify(closeIdentity)).digest("hex");
+
+    return withTransaction("fechamento de conta", async (client) => {
+        const previous = await reserveIdempotencyKey(client, "caixa_fechamentos", idempotencyKey, fingerprint,
+            "Idempotency-Key já usada para outro fechamento", "Fechamento ainda em processamento");
+        if (previous) return { status: 200, body: { ...previous, replayed: true } };
+
+        const mesa = await getTableAndLock(client, mesaId);
+        const orderResult = await client.query(`
+            SELECT id, mesa_id, status FROM pedidos
+            WHERE mesa_id = $1 AND status = 'aberto'
+            ORDER BY id FOR UPDATE
+        `, [mesaId]);
+        if (!orderResult.rows.length) throw httpError("Nenhum pedido aberto para fechar", 409);
+        const orderIds = orderResult.rows.map((row) => row.id);
+        const itemResult = await client.query(`
+            SELECT pi.*, p.status AS pedido_status,
+                   ${PAID_QTY}::int AS quantidade_paga,
+                   ${OPEN_QTY}::int AS quantidade_restante
+            FROM pedido_itens pi JOIN pedidos p ON p.id = pi.pedido_id
+            WHERE p.id = ANY($1::bigint[])
+              AND pi.status_preparo <> 'cancelado'
+              AND ${OPEN_QTY} > 0
+              AND ($2::bigint[] IS NULL OR pi.id = ANY($2::bigint[]))
+            ORDER BY p.id, pi.id
+            FOR UPDATE OF p, pi
+        `, [orderIds, itemIds]);
+        if (itemIds && itemResult.rows.length !== itemIds.length) {
+            throw httpError("Um ou mais itens selecionados não pertencem à conta aberta", 409);
+        }
+        const toClose = itemResult.rows.map((item) => {
+            const closeQuantity = quantitiesByItem.get(Number(item.id)) ?? Number(item.quantidade_restante);
+            if (closeQuantity > Number(item.quantidade_restante)) {
+                throw httpError(`A quantidade selecionada do item ${item.id} excede as unidades pendentes`, 409);
+            }
+            return { ...item, quantidade_fechamento: closeQuantity };
+        });
+
+        if (!toClose.length) {
+            if (itemIds) throw httpError("Selecione ao menos um item ainda aberto para fechar", 409);
+            const finalizedOrders = [];
+            for (const orderId of orderIds) {
+                finalizedOrders.push(await finalizeOrderIfNoOpenItems(client, orderId));
+            }
+            await setMesaStatusFromOpenOrders(client, mesaId);
+            const previouslyPaid = finalizedOrders.includes("fechado");
+            const resultBody = {
+                message: previouslyPaid
+                    ? "Conta finalizada; nenhuma nova cobrança foi registrada"
+                    : "Todos os itens foram cancelados; nenhuma cobrança foi registrada",
+                closed: previouslyPaid,
+                mesa_id: mesaId,
+                replayed: false
+            };
+            await storeIdempotentResponse(client, "caixa_fechamentos", idempotencyKey, resultBody);
+            return { status: 200, body: resultBody };
+        }
+        if (toClose.some((item) => item.status_preparo !== "entregue")) {
+            throw httpError("Não é possível fechar: todos os itens selecionados devem estar entregues", 409);
+        }
+
+        const unitCents = (item) => parseCurrencyCents(String(item.preco_unitario_snapshot), "Preço registrado", { allowZero: false });
+        const subtotalCents = toClose.reduce((sum, item) => sum + unitCents(item) * item.quantidade_fechamento, 0);
+        if (discountCents > subtotalCents) throw httpError("O desconto não pode exceder o subtotal", 400);
+        const totalCents = subtotalCents - discountCents;
+        const paidCents = payments.reduce((sum, payment) => sum + payment.valor_centavos, 0);
+        if ((totalCents > 0 && payments.length === 0) || paidCents !== totalCents) {
+            throw httpError("A soma dos pagamentos deve ser exatamente igual ao total devido", 400);
+        }
+
+        const history = (await client.query(`
+            INSERT INTO historico_pedidos (mesa_id, numero_mesa_snapshot, subtotal_bruto, desconto, total)
+            VALUES ($1, $2, $3, $4, $5)
+            RETURNING *
+        `, [mesaId, mesa.numero, formatMoney(subtotalCents), formatMoney(discountCents), formatMoney(totalCents)])).rows[0];
+        for (const item of toClose) {
+            const cents = unitCents(item);
+            await client.query(`
+                INSERT INTO historico_itens
+                    (historico_id, pedido_item_id, produto_nome, quantidade, preco_unitario, subtotal, observacao)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+            `, [history.id, item.id, item.produto_nome_snapshot, item.quantidade_fechamento,
+                formatMoney(cents), formatMoney(cents * item.quantidade_fechamento), item.observacao]);
+        }
+        for (const payment of payments) {
+            await client.query(`
+                INSERT INTO pagamentos_declarados (historico_id, forma_pagamento, valor, valor_recebido, troco)
+                VALUES ($1, $2, $3, $4, $5)
+            `, [
+                history.id,
+                payment.forma_pagamento,
+                formatMoney(payment.valor_centavos),
+                payment.valor_recebido_centavos === null ? null : formatMoney(payment.valor_recebido_centavos),
+                formatMoney(payment.troco_centavos)
+            ]);
+        }
+        await client.query(`
+            UPDATE pedidos p SET status = 'fechado', historico_id = $1
+            WHERE p.id = ANY($2::bigint[]) AND p.status = 'aberto'
+              AND NOT EXISTS (
+                  SELECT 1 FROM pedido_itens pi
+                  WHERE pi.pedido_id = p.id AND pi.status_preparo <> 'cancelado'
+                    AND ${OPEN_QTY} > 0
+              )
+        `, [history.id, orderIds]);
+        await setMesaStatusFromOpenOrders(client, mesaId);
+        const hasRemainingItems = await hasOpenItems(client, mesaId);
+        const resultBody = {
+            message: hasRemainingItems ? "Pagamento parcial registrado; a conta continua aberta" : "Conta fechada com sucesso",
+            closed: !hasRemainingItems,
+            historico: history,
+            total: totalCents / 100,
+            pagamentos: payments.map((payment) => ({
+                forma_pagamento: payment.forma_pagamento,
+                valor: payment.valor_centavos / 100,
+                ...(payment.valor_recebido_centavos === null ? {} : {
+                    valor_recebido: payment.valor_recebido_centavos / 100,
+                    troco: payment.troco_centavos / 100
+                })
+            })),
+            replayed: false
+        };
+        await storeIdempotentResponse(client, "caixa_fechamentos", idempotencyKey, resultBody);
+        return { status: 201, body: resultBody };
+    });
+}

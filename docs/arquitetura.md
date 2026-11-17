@@ -7,7 +7,10 @@ Este documento descreve o comportamento implementado. Não inclua nele tokens, s
 - Aplicação Node.js/Express com páginas HTML, CSS e JavaScript no navegador.
 - PostgreSQL acessado pelo `pg`; as regras de negócio ficam principalmente em controladores.
 - A autenticação usa tokens Bearer configurados no servidor (`GARCOM_TOKEN`, `COZINHA_TOKEN` e `ADMIN_TOKEN`). O backend determina o papel; o navegador não pode escolher seu próprio papel.
-- As telas usam consultas periódicas à API. Os eventos importantes são gravados no banco para que as notificações não dependam de re-renderização.
+- Camadas: `routes` (autenticação/autorização) → `controllers` (HTTP) → `services` (regras de negócio e SQL por domínio). Utilitários comuns ficam em `src/lib` (erros, validações, transações, logger, barramento de eventos).
+- As telas são avisadas de mudanças em tempo real por Server-Sent Events (`GET /api/eventos`); o evento indica apenas o que mudou (`mesas`, `pedidos`, `caixa`, `estoque`) e a tela busca os dados pela API, sujeita às permissões do perfil. Uma verificação a cada 30 s cobre quedas de conexão. Os eventos de pedido recebido/pronto continuam gravados no banco (`pedidos_notificacoes`) para que nenhum aviso se perca.
+- Segurança: Helmet com Content Security Policy (sem scripts ou handlers inline), sem CORS (front e API na mesma origem), limite de requisições por IP e limite específico para tentativas com token inválido. Logs estruturados com Pino; o cabeçalho `Authorization` é ocultado.
+- Itens de entrega direta (ex.: bebidas) são definidos por `categorias.entrega_direta` / `comidas.entrega_direta` e entram já como `entregue`.
 
 ## Entidades e relações
 
@@ -46,7 +49,7 @@ O apelido do garçom é enviado em `X-Waiter-Nickname` e vinculado ao pedido. Co
 
 ## API operacional
 
-As rotas abaixo exigem `Authorization: Bearer <token>`:
+As rotas abaixo ficam sob o prefixo `/api` (ex.: `GET /api/mesas`) e exigem `Authorization: Bearer <token>`. `GET /health` (fora do prefixo) não exige autenticação.
 
 | Método e rota | Acesso | Uso |
 | --- | --- | --- |
@@ -91,18 +94,11 @@ O formato das respostas pode ser consultado nos controladores e nas interfaces q
 
 ## Banco e migrations
 
-`database/schema.sql` e `database/Restaurante_gerenciadorDeMesas.sql` são esquemas-base para banco novo e vazio, não atualizações automáticas de banco legado. Para bases existentes, revise backup e estado antes de aplicar os scripts faltantes:
+As alterações de esquema ficam em `database/migrations/NNN_descricao.sql` e são aplicadas em ordem por `npm run db:migrate` (`src/db/migrate.js`). Cada arquivo roda em uma transação e é registrado em `schema_migrations`; um advisory lock impede execuções simultâneas. Todas as migrations são idempotentes, portanto também servem para bases criadas antes deste mecanismo. Faça backup antes de atualizar uma base com dados reais.
 
-- `database/garcom-nickname-migration.sql`
-- `database/mesa-status-e-troco-migration.sql`
-- `database/pedidos-idempotencia.sql`
-- `database/caixa-fechamentos.sql`
-- `database/pedidos-notificacoes.sql`
-- `database/estoque-migration.sql` (também introduz `pedido_itens.quantidade_cancelada`)
-
-Não aplique cegamente scripts em produção: confira migrations já executadas e teste primeiro em cópia da base.
+`npm run db:seed` carrega `database/seeds/exemplo.sql` (cardápio e mesas de exemplo); pode ser executado mais de uma vez.
 
 ## Testes
 
 - `npm test`: testes unitários e testes PostgreSQL ignorados quando `TEST_DATABASE_URL` não está definido.
-- `npm run test:postgres`: testes de fluxo PostgreSQL. Use uma base descartável cujo nome comece com `gerenciador_mesas_test_` ou `gm_test_`; a suíte aplica o esquema e migrations.
+- `npm run test:db`: todos os testes, incluindo os fluxos PostgreSQL. Use uma base descartável chamada `gm_test` (ou iniciada por `gm_test_`/`gerenciador_mesas_test_`); `docker compose up -d db-test` sobe uma na porta 55432. A suíte aplica as migrations.

@@ -1,15 +1,10 @@
 (function () {
-  const apiBaseUrl = window.location.origin;
+  const apiBaseUrl = window.AppUtils.API_BASE_URL;
+  const escapeHtml = window.AppUtils.escapeHtml;
   const host = document.getElementById('inventoryItems');
   const form = document.getElementById('inventoryCreateForm');
   let items = [];
   let searchTimer = null;
-
-  function escapeHtml(value) {
-    return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    })[char]);
-  }
 
   function showMessage(text, type = '') {
     const message = document.getElementById('inventoryMessage');

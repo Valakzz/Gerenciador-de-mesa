@@ -178,7 +178,7 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
   assert.equal(partialOrder.response.status, 201, JSON.stringify(partialOrder.body));
   const partialFood = partialOrder.body.pedidos.find((item) => Number(item.comida_id) === app.comida);
   const partialDrink = partialOrder.body.pedidos.find((item) => Number(item.comida_id) === app.bebida);
-  await app.database.query("UPDATE pedido_itens SET status_preparo = 'pendente' WHERE id = $1", [partialDrink.id]);
+  assert.equal(partialDrink.status, "entregue", "itens de entrega direta já nascem entregues");
   const detailForPartialClose = await app.json(`/caixa/contas/${app.mesa.id}`, { role: "admin" });
   assert.equal(detailForPartialClose.response.status, 200);
   assert.equal(detailForPartialClose.body.itens.find((item) =>
@@ -233,10 +233,11 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
   });
   assert.equal(alreadyPaid.response.status, 409);
 
-  for (const status of ["em_preparo", "pronto", "entregue"]) {
+  for (const [status, role] of [["em_preparo", "cozinha"], ["pronto", "cozinha"], ["entregue", "garcom"]]) {
     const updated = await app.json(`/pedidos/${partialFood.id}`, {
-      role: "cozinha",
+      role,
       method: "PUT",
+      headers: role === "garcom" ? { "X-Waiter-Nickname": "Nina" } : {},
       body: JSON.stringify({ status })
     });
     assert.equal(updated.response.status, 200, JSON.stringify(updated.body));

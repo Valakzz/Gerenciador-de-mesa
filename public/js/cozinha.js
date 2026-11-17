@@ -1,4 +1,4 @@
-const API_BASE_URL = window.location.origin;
+const { API_BASE_URL, escapeHtml } = window.AppUtils;
 const STATUS_LABELS = {
   pendente: 'Pendente',
   em_preparo: 'Em preparo',
@@ -52,10 +52,6 @@ function formatDateTime(value) {
     hour: '2-digit',
     minute: '2-digit'
   });
-}
-
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
 
 function createEmptyState(message) {
@@ -140,7 +136,7 @@ function renderPedidos() {
 
 async function carregarPedidos() {
   try {
-    const response = await apiFetch(`${API_BASE_URL}/pedidos/ativos`, {
+    const response = await window.apiFetch(`${API_BASE_URL}/pedidos/ativos`, {
       method: 'GET',
       headers: getRoleHeader()
     });
@@ -188,7 +184,7 @@ async function pollOrderNotifications() {
     const cursor = state.notificationCursor === null
       ? ''
       : `?cursor=${encodeURIComponent(state.notificationCursor)}`;
-    const response = await apiFetch(`${API_BASE_URL}/pedidos/notificacoes${cursor}`, {
+    const response = await window.apiFetch(`${API_BASE_URL}/pedidos/notificacoes${cursor}`, {
       method: 'GET',
       headers: getRoleHeader()
     });
@@ -223,7 +219,7 @@ async function atualizarStatusPedido(pedidoId, novoStatus) {
   if (!pedidoId) return;
 
   try {
-    const response = await apiFetch(`${API_BASE_URL}/pedidos/${pedidoId}`, {
+    const response = await window.apiFetch(`${API_BASE_URL}/pedidos/${pedidoId}`, {
       method: 'PUT',
       headers: getRoleHeader(),
       body: JSON.stringify({ status: novoStatus })
@@ -257,6 +253,6 @@ document.addEventListener('click', (event) => {
 });
 
 carregarPedidos();
-setInterval(carregarPedidos, 5000);
 pollOrderNotifications();
-setInterval(pollOrderNotifications, 2000);
+// Atualiza quando o servidor avisa de mudanças (SSE), com verificação de segurança periódica.
+window.subscribeToChanges(() => Promise.all([carregarPedidos(), pollOrderNotifications()]));

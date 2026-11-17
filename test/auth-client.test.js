@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const authClientSource = await readFile(new URL("../public/js/auth-client.js", import.meta.url), "utf8");
 
-function createBrowser(pathname, { storedValues = {}, prompts = [], fetch } = {}) {
+function createBrowser(pathname, { storedValues = {}, logins = [], fetch } = {}) {
   const storage = new Map(Object.entries(storedValues));
   const listeners = {};
   const nicknameInput = { value: "" };
@@ -14,12 +14,12 @@ function createBrowser(pathname, { storedValues = {}, prompts = [], fetch } = {}
       listeners[event] = callback;
     }
   };
-  const promptMessages = [];
+  const dialogs = [];
   const window = {
     location: { pathname, origin: "http://localhost", reloadCalled: false, reload() { this.reloadCalled = true; } },
-    prompt(message) {
-      promptMessages.push(message);
-      return prompts.shift() ?? null;
+    showLoginDialog(options) {
+      dialogs.push(options);
+      return Promise.resolve(logins.shift() ?? null);
     },
     confirm: () => true,
     alert() {},
@@ -44,14 +44,14 @@ function createBrowser(pathname, { storedValues = {}, prompts = [], fetch } = {}
     crypto: { randomUUID: () => "12345678-1234-4234-8234-123456789abc" }
   };
   vm.runInNewContext(authClientSource, context);
-  return { window, storage, listeners, nicknameInput, promptMessages };
+  return { window, storage, listeners, nicknameInput, dialogs };
 }
 
 test("manager replaces an outdated or underprivileged token with ADMIN_TOKEN", async () => {
   const usedTokens = [];
   const browser = createBrowser("/gerenciador", {
     storedValues: { "restaurantAccessToken:v2:/gerenciador": "old-waiter-token" },
-    prompts: ["new-admin-token"],
+    logins: [{ token: "new-admin-token" }],
     fetch: async (_url, options) => {
       const token = options.headers.get("Authorization");
       usedTokens.push(token);
@@ -59,45 +59,68 @@ test("manager replaces an outdated or underprivileged token with ADMIN_TOKEN", a
     }
   });
 
-  const response = await browser.window.apiFetch("/mesas");
+  const response = await browser.window.apiFetch("/api/mesas");
 
   assert.equal(response.status, 200);
   assert.deepEqual(usedTokens, ["Bearer old-waiter-token", "Bearer new-admin-token"]);
   assert.equal(browser.storage.get("restaurantAccessToken:v2:/gerenciador"), "new-admin-token");
-  assert.match(browser.promptMessages[0], /ADMIN_TOKEN/);
+  assert.equal(browser.dialogs.length, 1);
+  assert.match(browser.dialogs[0].message, /ADMIN_TOKEN/);
 });
 
-test("manager reuses the administrator token for order creation without prompting again", async () => {
-  const receivedAuthorization = [];
+test("manager reuses the administrator token for order creation without asking again", async () => {
+  const received = [];
   const browser = createBrowser("/gerenciador", {
     storedValues: { "restaurantAccessToken:v2:/gerenciador": "admin-token" },
     fetch: async (_url, options) => {
-      receivedAuthorization.push(options.headers.get("Authorization"));
+      received.push([options.headers.get("Authorization"), options.headers.get("Idempotency-Key")]);
       return { status: 201 };
     }
   });
 
-  const response = await browser.window.apiFetch("/pedidos", {
+  const response = await browser.window.apiFetch("/api/pedidos", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "Idempotency-Key": "a-key" },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ mesa_id: 10, itens: [{ comida_id: 4, quantidade: 1 }] })
   });
 
   assert.equal(response.status, 201);
-  assert.deepEqual(receivedAuthorization, ["Bearer admin-token"]);
-  assert.equal(browser.promptMessages.length, 0);
+  assert.deepEqual(received, [["Bearer admin-token", "12345678-1234-4234-8234-123456789abc"]]);
+  assert.equal(browser.dialogs.length, 0);
+});
+
+test("concurrent requests share a single login screen", async () => {
+  const browser = createBrowser("/cozinha", {
+    logins: [{ token: "kitchen-token" }],
+    fetch: async (_url, options) => ({ status: options.headers.get("Authorization") === "Bearer kitchen-token" ? 200 : 401 })
+  });
+
+  const responses = await Promise.all([
+    browser.window.apiFetch("/api/pedidos/ativos"),
+    browser.window.apiFetch("/api/pedidos/notificacoes")
+  ]);
+
+  assert.deepEqual(responses.map((response) => response.status), [200, 200]);
+  assert.equal(browser.dialogs.length, 1);
 });
 
 test("waiter login collects token and nickname, and logout clears both after confirmation", async () => {
+  const headersSeen = [];
   const browser = createBrowser("/garcom", {
-    prompts: ["waiter-token", "Bia"]
+    logins: [{ token: "waiter-token", nickname: "Bia" }],
+    fetch: async (_url, options) => {
+      headersSeen.push(options.headers.get("X-Waiter-Nickname"));
+      return { status: 200 };
+    }
   });
 
-  await browser.window.apiFetch("/mesas");
+  await browser.window.apiFetch("/api/mesas");
 
+  assert.equal(browser.dialogs[0].needsNickname, true);
   assert.equal(browser.storage.get("restaurantAccessToken:v2:/garcom"), "waiter-token");
   assert.equal(browser.storage.get("restaurantWaiterNickname"), "Bia");
   assert.equal(browser.nicknameInput.value, "Bia");
+  assert.deepEqual(headersSeen, ["Bia"]);
 
   browser.listeners.click();
 

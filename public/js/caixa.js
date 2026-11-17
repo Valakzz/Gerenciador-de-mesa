@@ -1,4 +1,4 @@
-const API_BASE_URL = window.location.origin;
+const { API_BASE_URL, escapeHtml, formatMoney: money } = window.AppUtils;
 const state = {
   accounts: [],
   selectedId: null,
@@ -10,6 +10,13 @@ const state = {
   selectionPausedUntil: 0,
   selectionVersion: 0
 };
+const STATUS_LABELS = {
+  pendente: 'Pendente',
+  em_preparo: 'Em preparo',
+  pronto: 'Pronto',
+  entregue: 'Entregue',
+  cancelado: 'Cancelado'
+};
 const PAYMENT_LABELS = {
   dinheiro: 'Dinheiro',
   cartao_debito: 'Cartão de débito',
@@ -19,15 +26,6 @@ const PAYMENT_LABELS = {
 
 function byId(id) { return document.getElementById(id); }
 
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  })[char]);
-}
-
-function money(value) {
-  return Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-}
 
 function message(text, type = '') {
   const element = byId('message');
@@ -229,7 +227,7 @@ function renderDetail() {
         <div><strong>${escapeHtml(item.quantidade)} × ${escapeHtml(item.produto)}</strong>
           <div class="muted">Unitário: ${money(item.preco_unitario)}${item.observacao ? ` · ${escapeHtml(item.observacao)}` : ''}</div>
           ${Number(item.quantidade_paga) ? `<div class="muted">${Number(item.quantidade_paga)} unidade(s) já paga(s)</div>` : ''}
-          <div class="muted">Andamento: ${escapeHtml(item.status)}</div>
+          <div class="muted">Andamento: ${escapeHtml(STATUS_LABELS[item.status] || item.status)}</div>
           ${item.garcom_nickname ? `<div class="muted">Garçom: ${escapeHtml(item.garcom_nickname)}</div>` : ''}
         </div>
         <strong>${money(item.subtotal)}</strong>
@@ -585,4 +583,5 @@ byId('reportToday').addEventListener('click', () => {
 byId('printReport').addEventListener('click', () => window.print());
 loadAccounts();
 loadCashReport();
-setInterval(() => Promise.all([loadAccounts(false), loadCashReport()]), 10000);
+// Atualiza quando o servidor avisa de mudanças (SSE), com verificação de segurança periódica.
+window.subscribeToChanges(() => Promise.all([loadAccounts(false), loadCashReport()]));

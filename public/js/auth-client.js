@@ -1,8 +1,13 @@
+// Autenticação das telas: pede o token (e, no atendimento, o apelido do garçom)
+// numa tela de login, guarda-os na sessão daquela rota e os envia em cada chamada à API.
 (function () {
   const route = window.location.pathname;
   const tokenStorageKey = `restaurantAccessToken:v2:${route}`;
   const waiterNicknameKey = 'restaurantWaiterNickname';
-  let managerTokenRefresh = null;
+  const isWaiterRoute = route === '/garcom';
+  const isAdminRoute = ['/gerenciador', '/caixa', '/estoque'].includes(route);
+  const IDEMPOTENT_POSTS = new Set(['/api/pedidos', '/api/pedidos/fechar']);
+  let credentialsRequest = null;
 
   function createRequestId() {
     if (crypto.randomUUID) return crypto.randomUUID();
@@ -21,29 +26,83 @@
     return { ...options, headers };
   }
 
-  function promptForToken(message) {
-    const value = window.prompt(message)?.trim();
-    if (!value) return null;
-    sessionStorage.setItem(tokenStorageKey, value);
-    return value;
+  function syncNicknameField(nickname) {
+    const input = document.getElementById('waiterNickname');
+    if (input) input.value = nickname || '';
   }
 
-  function ensureWaiterNickname() {
-    let nickname = sessionStorage.getItem(waiterNicknameKey);
-    if (!nickname) {
-      nickname = window.prompt('Informe seu apelido de garçom:')?.trim() || '';
-      if (nickname) sessionStorage.setItem(waiterNicknameKey, nickname);
-    }
-    const input = document.getElementById('waiterNickname');
-    if (input) input.value = nickname;
-    return nickname;
+  /** Tela de login padrão (substituível em `window.showLoginDialog`, p. ex. nos testes). */
+  function showDomLoginDialog({ title, message, needsToken, needsNickname, nickname }) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.className = 'login-overlay';
+      overlay.innerHTML = `
+        <form class="login-card" novalidate>
+          <h2 class="login-title"></h2>
+          <p class="login-message"></p>
+          ${needsToken ? `<label class="login-field">Token de acesso
+            <input name="token" type="password" autocomplete="current-password" required>
+          </label>` : ''}
+          ${needsNickname ? `<label class="login-field">Seu apelido
+            <input name="nickname" type="text" maxlength="80" autocomplete="nickname" required>
+          </label>` : ''}
+          <p class="login-error" hidden></p>
+          <button class="login-submit" type="submit">Entrar</button>
+        </form>`;
+      overlay.querySelector('.login-title').textContent = title;
+      overlay.querySelector('.login-message').textContent = message;
+      const form = overlay.querySelector('form');
+      if (form.elements.nickname) form.elements.nickname.value = nickname || '';
+      const error = overlay.querySelector('.login-error');
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const token = form.elements.token?.value.trim() || null;
+        const nick = form.elements.nickname?.value.trim() || null;
+        if ((needsToken && !token) || (needsNickname && !nick)) {
+          error.textContent = needsNickname && !nick ? 'Informe seu apelido para continuar.' : 'Informe o token de acesso.';
+          error.hidden = false;
+          return;
+        }
+        overlay.remove();
+        resolve({ token, nickname: nick });
+      });
+      document.body.appendChild(overlay);
+      (form.elements.token || form.elements.nickname)?.focus();
+    });
+  }
+
+  /** Pede as credenciais que faltam. Chamadas simultâneas compartilham a mesma tela. */
+  function requestCredentials(reason) {
+    if (credentialsRequest) return credentialsRequest;
+    const storedNickname = sessionStorage.getItem(waiterNicknameKey);
+    const needsToken = !sessionStorage.getItem(tokenStorageKey);
+    const needsNickname = isWaiterRoute && !storedNickname;
+    if (!needsToken && !needsNickname) return Promise.resolve();
+    const showDialog = window.showLoginDialog || showDomLoginDialog;
+    credentialsRequest = Promise.resolve(showDialog({
+      title: isAdminRoute ? 'Acesso administrativo' : 'Entrar',
+      message: reason || (isAdminRoute
+        ? 'Informe o ADMIN_TOKEN para acessar esta tela.'
+        : 'Informe o token de acesso da sua função.'),
+      needsToken,
+      needsNickname,
+      nickname: storedNickname
+    })).then((result) => {
+      if (result?.token) sessionStorage.setItem(tokenStorageKey, result.token);
+      if (isWaiterRoute && result?.nickname) {
+        sessionStorage.setItem(waiterNicknameKey, result.nickname);
+        syncNicknameField(result.nickname);
+      }
+    }).finally(() => { credentialsRequest = null; });
+    return credentialsRequest;
   }
 
   window.createRequestId = createRequestId;
   window.clearRestaurantAccessToken = () => {
     sessionStorage.removeItem(tokenStorageKey);
-    if (route === '/garcom') sessionStorage.removeItem(waiterNicknameKey);
+    if (isWaiterRoute) sessionStorage.removeItem(waiterNicknameKey);
   };
+  if (isWaiterRoute) syncNicknameField(sessionStorage.getItem(waiterNicknameKey));
 
   const logoutButton = document.getElementById('logoutButton');
   if (logoutButton) {
@@ -59,38 +118,31 @@
     const headers = new Headers(requestOptions.headers || {});
     const method = String(requestOptions.method || 'GET').toUpperCase();
     const pathname = new URL(url, window.location.origin).pathname;
-    if (method === 'POST' && ['/pedidos', '/pedidos/fechar'].includes(pathname) && !headers.has('Idempotency-Key')) {
+    if (method === 'POST' && IDEMPOTENT_POSTS.has(pathname) && !headers.has('Idempotency-Key')) {
       headers.set('Idempotency-Key', createRequestId());
     }
-    requestOptions.headers = headers;
 
-    const tokenPrompt = route === '/gerenciador' || route === '/caixa' || route === '/estoque'
-      ? 'Informe o ADMIN_TOKEN para acessar esta tela:'
-      : 'Informe o token de acesso da sua função:';
-    let token = sessionStorage.getItem(tokenStorageKey) || promptForToken(tokenPrompt);
-
-    if (route === '/garcom') {
-      const nickname = ensureWaiterNickname();
-      if (!nickname) {
-        window.alert('O apelido do garçom é obrigatório para continuar.');
-        return window.fetch(url, requestOptions);
+    let usedToken = null;
+    const send = async () => {
+      await requestCredentials();
+      if (isWaiterRoute) {
+        const nickname = sessionStorage.getItem(waiterNicknameKey);
+        if (nickname) headers.set('X-Waiter-Nickname', nickname);
       }
-      headers.set('X-Waiter-Nickname', nickname);
-    }
+      usedToken = sessionStorage.getItem(tokenStorageKey);
+      return window.fetch(url, authorizationOptions({ ...requestOptions, headers }, usedToken));
+    };
 
-    requestOptions.headers = headers;
-    let response = await window.fetch(url, authorizationOptions(requestOptions, token));
-    if (['/gerenciador', '/caixa', '/estoque'].includes(route) && [401, 403].includes(response.status)) {
-      if (!managerTokenRefresh) {
-        sessionStorage.removeItem(tokenStorageKey);
-        managerTokenRefresh = Promise.resolve(promptForToken(
-          response.status === 401
-            ? 'Token inválido. Informe o ADMIN_TOKEN para acessar o gerenciador:'
-            : 'Acesso negado. O gerenciador exige ADMIN_TOKEN. Informe o token de administrador:'
-        )).finally(() => { managerTokenRefresh = null; });
-      }
-      token = await managerTokenRefresh;
-      if (token) response = await window.fetch(url, authorizationOptions(requestOptions, token));
+    let response = await send();
+    // Token inválido em qualquer tela, ou token sem perfil de administrador numa tela administrativa:
+    // descarta o token salvo, pede outro uma única vez e repete a chamada.
+    if (response.status === 401 || (isAdminRoute && response.status === 403)) {
+      // Só descarta se outra chamada ainda não tiver obtido um token novo.
+      if (sessionStorage.getItem(tokenStorageKey) === usedToken) sessionStorage.removeItem(tokenStorageKey);
+      await requestCredentials(response.status === 401
+        ? 'Token inválido ou expirado. Informe o token novamente.'
+        : 'Acesso negado. Esta tela exige o ADMIN_TOKEN.');
+      if (sessionStorage.getItem(tokenStorageKey)) response = await send();
     }
     return response;
   };

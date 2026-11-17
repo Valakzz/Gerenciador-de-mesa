@@ -10,6 +10,8 @@
 
     <link rel="stylesheet" href="/css/styles.css">
     <link rel="stylesheet" href="/css/account-split.css">
+    <link rel="stylesheet" href="/css/auth.css">
+    <link rel="stylesheet" href="/css/theme.css">
 </head>
 <body>
 
@@ -21,9 +23,9 @@
             <h1>Gerenciador de Mesas</h1>
         </div>
         <div class="header-actions">
-            <button class="btn-voltar" type="button" onclick="carregarMesas()">🔄 Atualizar</button>
+            <button class="btn-voltar" type="button" data-action="atualizar-mesas">🔄 Atualizar</button>
             <a class="btn-voltar manager-stock-link" href="/estoque">📦 Estoque</a>
-            <button class="btn-primary" type="button" onclick="adicionarMesa()">➕ Nova Mesa</button>
+            <button class="btn-primary" type="button" data-action="nova-mesa">➕ Nova Mesa</button>
         </div>
     </div>
 </header>
@@ -57,14 +59,14 @@
             <div class="cardapio-container" id="cardapioContainer" hidden>
                 <div class="cardapio-header">
                     <h2>📋 Cardápio</h2>
-                    <button class="btn-voltar" onclick="fecharCardapio()">
+                    <button class="btn-voltar" type="button" data-action="fechar-cardapio">
                         ← Voltar
                     </button>
                 </div>
                 
                 <!-- FILTRO POR CATEGORIA -->
                 <div class="filtro-categorias" id="filtroCategorias">
-                    <button class="filtro-btn ativo" data-categoria="todos" onclick="filtrarCardapio('todos')">
+                    <button class="filtro-btn ativo" type="button" data-action="filtrar" data-categoria="todos">
                         📋 Todos
                     </button>
                     <!-- Categorias serão carregadas aqui -->
@@ -86,10 +88,12 @@
         </aside>
     </div>
 
+    <script src="/js/utils.js"></script>
     <script src="/js/auth-client.js"></script>
+    <script src="/js/realtime.js"></script>
     <script src="/js/account-split.js"></script>
     <script src="/js/money-input.js"></script>
     <script src="/js/manager-cashier.js"></script>
-    <script src="/js/script.js"></script>
+    <script src="/js/gerenciador.js"></script>
 </body>
 </html>

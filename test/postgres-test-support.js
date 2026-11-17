@@ -1,14 +1,5 @@
-import assert             from "node:assert/strict";
-import { readFile }       from "node:fs/promises";
-import { fileURLToPath }  from "node:url";
-import path               from "node:path";
-
-const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const schemaPath = path.join(projectRoot, "database", "schema.sql");
-const migrationPath = path.join(projectRoot, "database", "garcom-nickname-migration.sql");
-const mesaStatusMigrationPath = path.join(projectRoot, "database", "mesa-status-e-troco-migration.sql");
-const orderNotificationsMigrationPath = path.join(projectRoot, "database", "pedidos-notificacoes.sql");
-const stockMigrationPath = path.join(projectRoot, "database", "estoque-migration.sql");
+import assert from "node:assert/strict";
+import { runMigrations } from "../src/db/migrate.js";
 
 export function assertIsolatedTestDatabaseUrl() {
   const rawUrl = process.env.TEST_DATABASE_URL;
@@ -33,16 +24,7 @@ export async function createTestApp() {
     import("../src/config/database.js"),
     import("../index.js")
   ]);
-  const schema = await readFile(schemaPath, "utf8");
-  await database.query(schema);
-  const migration = await readFile(migrationPath, "utf8");
-  await database.query(migration);
-  const mesaStatusMigration = await readFile(mesaStatusMigrationPath, "utf8");
-  await database.query(mesaStatusMigration);
-  const orderNotificationsMigration = await readFile(orderNotificationsMigrationPath, "utf8");
-  await database.query(orderNotificationsMigration);
-  const stockMigration = await readFile(stockMigrationPath, "utf8");
-  await database.query(stockMigration);
+  await runMigrations(database);
 
   const suffix = `${Date.now()}_${process.pid}_${Math.floor(Math.random() * 100000)}`;
   const category = await database.query(
@@ -50,7 +32,7 @@ export async function createTestApp() {
     [`Integração ${suffix}`]
   );
   const beverageCategory = await database.query(
-    "INSERT INTO categorias (nome, ordem) VALUES ($1, 2) RETURNING id",
+    "INSERT INTO categorias (nome, ordem, entrega_direta) VALUES ($1, 2, TRUE) RETURNING id",
     [`Refrigerantes integração ${suffix}`]
   );
   const product = await database.query(`
@@ -75,7 +57,9 @@ export async function createTestApp() {
   });
   const baseUrl = `http://127.0.0.1:${listener.address().port}`;
   const close = async () => {
-    await new Promise((resolve, reject) => listener.close((error) => error ? reject(error) : resolve()));
+    const closed = new Promise((resolve, reject) => listener.close((error) => error ? reject(error) : resolve()));
+    listener.closeAllConnections();
+    await closed;
     await database.end();
   };
   const token = (role) => ({ Authorization: `Bearer integration-${role}-token` });
@@ -83,7 +67,8 @@ export async function createTestApp() {
     const headers = new Headers(options?.headers || {});
     if (role) headers.set("Authorization", `Bearer integration-${role}-token`);
     if (options?.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-    const response = await fetch(`${baseUrl}${pathName}`, { ...options, headers });
+    const url = pathName.startsWith("/api/") || !pathName.startsWith("/") ? pathName : `/api${pathName}`;
+    const response = await fetch(`${baseUrl}${url}`, { ...options, headers });
     const body = response.headers.get("content-type")?.includes("application/json")
       ? await response.json()
       : await response.text();

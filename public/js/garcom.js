@@ -1,4 +1,4 @@
-const API_BASE_URL = window.location.origin;
+const { API_BASE_URL, escapeHtml, formatMoney } = window.AppUtils;
 const WAITER_NICKNAME_KEY = 'restaurantWaiterNickname';
 const state = {
   mesas: [],
@@ -31,13 +31,6 @@ function element(id) {
   return document.getElementById(id);
 }
 
-// Escapa texto antes de inseri-lo em trechos de HTML gerados pela tela.
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  })[char]);
-}
-
 // Exibe uma mensagem de retorno para o garçom.
 function showMessage(message, type = '') {
   const box = element('message');
@@ -62,8 +55,7 @@ function getWaiterNickname() {
 async function api(url, options = {}) {
   const response = await window.apiFetch(url, options);
   if (response.status === 401) {
-    window.clearRestaurantAccessToken();
-    const error = new Error('Sessão expirada ou token inválido. Reabra a tela e informe o token do garçom.');
+    const error = new Error('Token inválido. Recarregue a tela e informe o token do garçom.');
     error.status = response.status;
     throw error;
   }
@@ -138,7 +130,7 @@ function renderMenu() {
     : state.cardapio.filter((product) => String(product.categoria_id) === category);
   element('products').innerHTML = products.length ? products.map((product) => `
     <article class="card product">
-      <div><h3>${escapeHtml(product.nome)}</h3><p>${escapeHtml(product.descricao || '')}</p><span class="price">R$ ${Number(product.preco).toFixed(2)}</span></div>
+      <div><h3>${escapeHtml(product.nome)}</h3><p>${escapeHtml(product.descricao || '')}</p><span class="price">${formatMoney(product.preco)}</span></div>
       <button class="primary" type="button" data-add-product="${Number(product.id)}">Adicionar</button>
       <div class="form-grid">
         <textarea rows="2" maxlength="500" data-note="${Number(product.id)}" placeholder="Observação do item" aria-label="Observação de ${escapeHtml(product.nome)}"></textarea>
@@ -225,7 +217,7 @@ function renderOrders() {
   }
   container.innerHTML = '<h3>Pedidos da mesa</h3>' + state.pedidos.map((order) => `
     <div class="order-row">
-      <div><strong>${escapeHtml(order.comida_nome)}</strong><div class="subtle">${Number(order.quantidade)} × R$ ${Number(order.preco_unitario).toFixed(2)}${order.observacao ? ` · ${escapeHtml(order.observacao)}` : ''}</div></div>
+      <div><strong>${escapeHtml(order.comida_nome)}</strong><div class="subtle">${Number(order.quantidade)} × ${formatMoney(order.preco_unitario)}${order.observacao ? ` · ${escapeHtml(order.observacao)}` : ''}</div></div>
       ${order.status === 'pronto'
         ? `<button class="status ready-delivery" type="button" data-deliver-order="${Number(order.id)}">Pronto · Confirmar entrega</button>`
         : `<span class="status ${escapeHtml(order.status)}">${escapeHtml(STATUS_LABELS[order.status] || order.status)}</span>`}
@@ -552,9 +544,10 @@ document.addEventListener('DOMContentLoaded', () => {
   loadMyOrders();
   pollOrderNotifications();
 });
-setInterval(() => {
+// Atualiza quando o servidor avisa de mudanças (SSE), com verificação de segurança periódica.
+window.subscribeToChanges(() => {
   if (state.mesa) refreshTableOrders();
   else loadTables();
   loadMyOrders();
-}, 5000);
-setInterval(pollOrderNotifications, 2000);
+  pollOrderNotifications();
+});

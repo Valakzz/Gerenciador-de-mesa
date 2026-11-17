@@ -1,4 +1,3 @@
-BEGIN;
 
 CREATE TABLE IF NOT EXISTS mesa_impressoes (
     mesa_id BIGINT PRIMARY KEY REFERENCES mesas(id) ON DELETE CASCADE,
@@ -34,4 +33,3 @@ BEGIN
     END IF;
 END $$;
 
-COMMIT;

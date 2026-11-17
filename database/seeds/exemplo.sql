@@ -1,14 +1,18 @@
+-- Dados de exemplo (cardápio). Uso: npm run db:seed
+-- Pode ser executado mais de uma vez: registros existentes são mantidos.
+
 -- ============================================
 -- 1. CATEGORIAS
 -- ============================================
 
-INSERT INTO categorias (id, nome, ordem, icone, ativa)
+INSERT INTO categorias (id, nome, ordem, icone, ativa, entrega_direta)
 VALUES
-    (1, 'Lanches', 1, '🍔', TRUE),
-    (2, 'Bebidas', 2, '🥤', TRUE),
-    (3, 'Porções', 3, '🍟', TRUE),
-    (4, 'Sobremesas', 4, '🍰', TRUE),
-    (5, 'Combos', 5, '🍱', TRUE);
+    (1, 'Lanches', 1, '🍔', TRUE, FALSE),
+    (2, 'Bebidas', 2, '🥤', TRUE, TRUE),
+    (3, 'Porções', 3, '🍟', TRUE, FALSE),
+    (4, 'Sobremesas', 4, '🍰', TRUE, FALSE),
+    (5, 'Combos', 5, '🍱', TRUE, FALSE)
+ON CONFLICT (id) DO NOTHING;
 
 -- ============================================
 -- 2. CARDÁPIO
@@ -31,6 +35,18 @@ VALUES
     (12, 4, 'Pudim', 'Fatia de pudim de leite', 8.00, TRUE),
     (13, 5, 'Combo Individual', 'X-Burger e refrigerante', 19.00, TRUE),
     (14, 5, 'Combo Casal', 'Dois X-Burgers e duas bebidas', 38.00, TRUE),
-    (15, 1, 'Hambúrguer Vegano', 'Hambúrguer vegetal', 24.00, TRUE);
+    (15, 1, 'Hambúrguer Vegano', 'Hambúrguer vegetal', 24.00, TRUE)
+ON CONFLICT (id) DO NOTHING;
 
+-- ============================================
+-- 3. MESAS
+-- ============================================
 
+INSERT INTO mesas (numero)
+SELECT generate_series(1, 10)
+ON CONFLICT (numero) DO NOTHING;
+
+-- Os IDs acima foram informados explicitamente; ajusta as sequências de identidade
+-- para que os próximos cadastros não colidam com eles.
+SELECT setval(pg_get_serial_sequence('categorias', 'id'), (SELECT MAX(id) FROM categorias));
+SELECT setval(pg_get_serial_sequence('comidas', 'id'), (SELECT MAX(id) FROM comidas));

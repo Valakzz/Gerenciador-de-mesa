@@ -1,66 +1,85 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
+import { publishChange } from "../lib/events.js";
 import { authenticate, allowRoles } from "../middleware/auth.js";
-import {
-    criarMesa,
-    listarMesas,
-    marcarContaImpressa,
-    atualizarMesa,
-    deletarMesa,
-    criarPedido,
-    listarPedidos,
-    listarMeusPedidos,
-    atualizarPedido,
-    deletarPedido,
-    fecharConta,
-    listarContasAbertas,
-    detalharConta,
-    listarRelatorioCaixa,
-    listarPedidosAtivos,
-    listarNotificacoesPedidos,
-    getCategorias,
-    getFood,
-    getFoodById
-} from "../controllers/restaurantController.js";
-import {
-    listarEstoque,
-    criarItemEstoque,
-    atualizarItemEstoque,
-    movimentarEstoque,
-    listarMovimentacoesEstoque,
-    inativarItemEstoque
-} from "../controllers/stockController.js";
+import * as menu from "../controllers/menuController.js";
+import * as mesas from "../controllers/mesasController.js";
+import * as pedidos from "../controllers/pedidosController.js";
+import * as caixa from "../controllers/caixaController.js";
+import * as estoque from "../controllers/estoqueController.js";
+import { streamEventos } from "../controllers/eventosController.js";
 
 const router = Router();
-const operationalRoles = ["garcom", "cozinha", "admin"];
-const orderRoles = ["garcom", "cozinha", "admin"];
 
-router.get("/food", authenticate, allowRoles(...operationalRoles), getFood);
-router.get("/food/:id", authenticate, allowRoles(...operationalRoles), getFoodById);
-router.get("/categorias", authenticate, allowRoles(...operationalRoles), getCategorias);
+const ALL_ROLES = ["garcom", "cozinha", "admin"];
+const ORDER_SCOPES = ["mesas", "pedidos", "caixa"];
 
-router.get("/mesas", authenticate, allowRoles(...operationalRoles), listarMesas);
-router.post("/mesas", authenticate, allowRoles("admin"), criarMesa);
-router.post("/mesas/:id/impressao", authenticate, allowRoles("admin"), marcarContaImpressa);
-router.put("/mesas/:id", authenticate, allowRoles("admin"), atualizarMesa);
-router.delete("/mesas/:id", authenticate, allowRoles("admin"), deletarMesa);
+/** Limite geral por IP, para conter abusos sem atrapalhar a operação normal do salão. */
+router.use(rateLimit({
+    windowMs: 60 * 1000,
+    limit: Number(process.env.RATE_LIMIT_PER_MINUTE || 1000),
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "Muitas requisições. Aguarde alguns instantes e tente novamente." }
+}));
 
-router.post("/pedidos", authenticate, allowRoles("garcom", "admin"), criarPedido);
-router.get("/pedidos/meus", authenticate, allowRoles("garcom"), listarMeusPedidos);
-router.get("/pedidos/ativos", authenticate, allowRoles("cozinha", "admin"), listarPedidosAtivos);
-router.get("/pedidos/notificacoes", authenticate, allowRoles("garcom", "cozinha", "admin"), listarNotificacoesPedidos);
-router.get("/pedidos/:mesaId", authenticate, allowRoles(...orderRoles), listarPedidos);
-router.put("/pedidos/:id", authenticate, allowRoles("garcom", "cozinha", "admin"), atualizarPedido);
-router.delete("/pedidos/:id", authenticate, allowRoles("garcom", "admin"), deletarPedido);
-router.get("/caixa/contas", authenticate, allowRoles("admin"), listarContasAbertas);
-router.get("/caixa/contas/:mesaId", authenticate, allowRoles("admin"), detalharConta);
-router.get("/caixa/relatorio", authenticate, allowRoles("admin"), listarRelatorioCaixa);
-router.post("/pedidos/fechar", authenticate, allowRoles("admin"), fecharConta);
+/** Contra força bruta de tokens: só respostas 401 contam para este limite. */
+router.use(rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: Number(process.env.AUTH_FAILURES_PER_15_MIN || 30),
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    requestWasSuccessful: (_request, response) => response.statusCode !== 401,
+    skipSuccessfulRequests: true,
+    message: { error: "Muitas tentativas com token inválido. Aguarde 15 minutos." }
+}));
 
-router.get("/estoque", authenticate, allowRoles("admin"), listarEstoque);
-router.post("/estoque", authenticate, allowRoles("admin"), criarItemEstoque);
-router.get("/estoque/:id/movimentacoes", authenticate, allowRoles("admin"), listarMovimentacoesEstoque);
-router.post("/estoque/:id/movimentacoes", authenticate, allowRoles("admin"), movimentarEstoque);
-router.put("/estoque/:id", authenticate, allowRoles("admin"), atualizarItemEstoque);
-router.post("/estoque/:id/inativar", authenticate, allowRoles("admin"), inativarItemEstoque);
+/** Após uma alteração bem-sucedida, avisa as telas conectadas (SSE) sobre o que mudou. */
+function notify(...scopes) {
+    return (_request, response, next) => {
+        response.on("finish", () => {
+            if (response.statusCode < 400) publishChange(scopes);
+        });
+        next();
+    };
+}
+
+router.use(authenticate);
+
+router.get("/eventos", allowRoles(...ALL_ROLES), streamEventos);
+
+router.get("/food", allowRoles(...ALL_ROLES), menu.listarComidas);
+router.get("/food/:id", allowRoles(...ALL_ROLES), menu.detalharComida);
+router.get("/categorias", allowRoles(...ALL_ROLES), menu.listarCategorias);
+
+router.get("/mesas", allowRoles(...ALL_ROLES), mesas.listarMesas);
+router.post("/mesas", allowRoles("admin"), notify("mesas"), mesas.criarMesa);
+router.post("/mesas/:id/impressao", allowRoles("admin"), notify("mesas"), mesas.marcarContaImpressa);
+router.put("/mesas/:id", allowRoles("admin"), notify("mesas"), mesas.atualizarMesa);
+router.delete("/mesas/:id", allowRoles("admin"), notify("mesas"), mesas.deletarMesa);
+
+router.post("/pedidos", allowRoles("garcom", "admin"), notify(...ORDER_SCOPES), pedidos.criarPedido);
+router.post("/pedidos/fechar", allowRoles("admin"), notify(...ORDER_SCOPES), caixa.fecharConta);
+router.get("/pedidos/meus", allowRoles("garcom"), pedidos.listarMeusPedidos);
+router.get("/pedidos/ativos", allowRoles("cozinha", "admin"), pedidos.listarPedidosAtivos);
+router.get("/pedidos/notificacoes", allowRoles(...ALL_ROLES), pedidos.listarNotificacoesPedidos);
+router.get("/pedidos/:mesaId", allowRoles(...ALL_ROLES), pedidos.listarPedidosDaMesa);
+router.put("/pedidos/:id", allowRoles(...ALL_ROLES), notify(...ORDER_SCOPES), pedidos.atualizarItemPedido);
+router.delete("/pedidos/:id", allowRoles("garcom", "admin"), notify(...ORDER_SCOPES), pedidos.cancelarItemPedido);
+
+router.get("/caixa/contas", allowRoles("admin"), caixa.listarContasAbertas);
+router.get("/caixa/contas/:mesaId", allowRoles("admin"), caixa.detalharConta);
+router.get("/caixa/relatorio", allowRoles("admin"), caixa.relatorioCaixa);
+
+router.get("/estoque", allowRoles("admin"), estoque.listarEstoque);
+router.post("/estoque", allowRoles("admin"), notify("estoque"), estoque.criarItemEstoque);
+router.get("/estoque/:id/movimentacoes", allowRoles("admin"), estoque.listarMovimentacoesEstoque);
+router.post("/estoque/:id/movimentacoes", allowRoles("admin"), notify("estoque"), estoque.movimentarEstoque);
+router.put("/estoque/:id", allowRoles("admin"), notify("estoque"), estoque.atualizarItemEstoque);
+router.post("/estoque/:id/inativar", allowRoles("admin"), notify("estoque"), estoque.inativarItemEstoque);
+
+router.use((_request, response) => {
+    response.status(404).json({ error: "Rota da API não encontrada" });
+});
 
 export default router;

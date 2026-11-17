@@ -1,4 +1,3 @@
-BEGIN;
 
 ALTER TABLE pedido_itens
     ADD COLUMN IF NOT EXISTS quantidade_cancelada INTEGER NOT NULL DEFAULT 0;
@@ -52,4 +51,3 @@ CREATE TABLE IF NOT EXISTS movimentacoes_estoque (
     CONSTRAINT movimentacoes_estoque_saldos_validos CHECK (saldo_anterior >= 0 AND saldo_novo >= 0)
 );
 
-COMMIT;

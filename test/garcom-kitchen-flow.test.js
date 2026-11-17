@@ -257,7 +257,8 @@ test("PostgreSQL + web API: garçom, cozinha, bloqueio de fechamento e reconexã
     headers: { "X-Waiter-Nickname": "Bia" }
   });
   assert.equal(myOrders.response.status, 200, JSON.stringify(myOrders.body));
-  assert.equal(myOrders.body.filter((item) => item.garcom_nickname === "Bia").length, 2);
+  assert.equal(myOrders.body.filter((item) => item.garcom_nickname === "Bia"
+    && Number(item.mesa_id) === Number(app.mesa.id)).length, 2);
 
   for (const id of itemIds) {
     for (const status of ["em_preparo", "pronto"]) {
@@ -334,21 +335,8 @@ test("PostgreSQL + web API: garçom, cozinha, bloqueio de fechamento e reconexã
   assert.equal(persisted.rows.find((row) => Number(row.comida_id) === app.bebida).status_preparo, "entregue");
   assert.equal(persisted.rows[0].mesa_status, "ocupada");
 
-  await app.database.query(
-    "UPDATE pedido_itens SET status_preparo = 'pendente' WHERE pedido_id = $1 AND comida_id = $2",
-    [created.body.pedido.id, app.bebida]
-  );
+  // Itens de entrega direta não aparecem para a cozinha (e as leituras não alteram dados).
   const refreshedKitchen = await app.json("/pedidos/ativos", { role: "cozinha" });
   assert.equal(refreshedKitchen.response.status, 200);
-  assert.ok(refreshedKitchen.body.every((item) => Number(item.comida_id) !== app.bebida));
-  const refreshedWaiter = await app.json(`/pedidos/${app.mesa.id}`, { role: "garcom" });
-  assert.equal(
-    refreshedWaiter.body.find((item) => Number(item.comida_id) === app.bebida).status,
-    "entregue"
-  );
-  const repairedBeverage = await app.database.query(
-    "SELECT status_preparo FROM pedido_itens WHERE pedido_id = $1 AND comida_id = $2",
-    [created.body.pedido.id, app.bebida]
-  );
-  assert.equal(repairedBeverage.rows[0].status_preparo, "entregue");
+  assert.ok(refreshedKitchen.body.every((item) => Number(item.pedido_cabecalho_id) !== Number(created.body.pedido.id)));
 });
