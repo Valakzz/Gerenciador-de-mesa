@@ -56,6 +56,7 @@ router.get("/mesas", allowRoles(...ALL_ROLES), mesas.listarMesas);
 router.post("/mesas", allowRoles("admin"), notify("mesas"), mesas.criarMesa);
 router.post("/mesas/:id/impressao", allowRoles("admin"), notify("mesas"), mesas.marcarContaImpressa);
 router.put("/mesas/:id", allowRoles("admin"), notify("mesas"), mesas.atualizarMesa);
+router.put("/mesas/:id/layout", allowRoles("admin"), notify("mesas"), mesas.atualizarLayoutMesa);
 router.delete("/mesas/:id", allowRoles("admin"), notify("mesas"), mesas.deletarMesa);
 
 router.post("/pedidos", allowRoles("garcom", "admin"), notify(...ORDER_SCOPES), pedidos.criarPedido);

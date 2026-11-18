@@ -98,11 +98,13 @@ async function carregarMesas() {
             contadorMesas = 0;
             await adicionarMesa();
         } else {
-            mesas.forEach(mesa => criarMesaHTML(mesa));
+            renderizarGradeMesas(mesas);
+            renderizarMapaMesas();
             contadorMesas = Math.max(...mesas.map(mesa => Number(mesa.numero) || 0));
             if (selectedMesaId !== null) {
                 mesaSelecionada = document.querySelector(`#mesas [data-id="${selectedMesaId}"]`);
                 if (isMenuOpen) mesaAtualParaPedido = mesaSelecionada;
+                marcarMesaSelecionada(mesaSelecionada ? selectedMesaId : null);
                 if (mesaSelecionada && !isMenuOpen && !isCheckoutOpen) {
                     await abrirMesa(mesaSelecionada);
                 }
@@ -139,43 +141,97 @@ async function adicionarMesa() {
     }
 }
 
-// ===== FUNÇÃO PARA CRIAR MESA NO HTML =====
-function criarMesaHTML(mesa) {
-    const container = document.getElementById('mesas');
+// ===== GRADE DE MESAS (agrupada por área) =====
+const AREAS_MESA = { salao: 'Salão', varanda: 'Varanda', areia: 'Pé na areia' };
+const ESTADOS_MESA = ['livre', 'ocupada', 'inativa', 'fechamento_pendente'];
+
+function formatarMinutos(minutos) {
+    if (minutos < 60) return `${minutos} min`;
+    return `${Math.floor(minutos / 60)}h${String(minutos % 60).padStart(2, '0')}`;
+}
+
+function rotuloEstadoMesa(section) {
+    const estado = section.dataset.estadoVisual;
+    if (estado === 'fechamento_pendente') {
+        return section.dataset.impressa === 'true' ? 'Conta impressa' : 'Pagamento parcial';
+    }
+    return { livre: 'Livre', ocupada: 'Ocupada', inativa: 'Sem pedido 30+ min' }[estado] || 'Livre';
+}
+
+/** Redesenha o conteúdo do cartão a partir do que está em section.dataset. */
+function desenharCartaoMesa(section) {
+    const estado = section.dataset.estadoVisual;
+    const itens = Number(section.dataset.itens || 0);
+    const total = Number(section.dataset.total || 0);
+    const minutos = section.dataset.minutosSemPedido === '' ? null : Number(section.dataset.minutosSemPedido);
+    section.classList.remove(...ESTADOS_MESA.map((nome) => `mesa-estado-${nome}`));
+    section.classList.add(`mesa-estado-${estado}`);
+    section.setAttribute('aria-label', `Mesa ${section.dataset.numero}, ${rotuloEstadoMesa(section)}`);
+    const rodape = estado === 'livre'
+        ? '<span class="mesa-acao">Abrir mesa →</span>'
+        : `<span class="mesa-tempo" title="Tempo desde o último pedido">${minutos !== null ? `há ${formatarMinutos(minutos)}` : ''}</span>
+           <span class="mesa-total">${formatMoney(total)}</span>`;
+    section.innerHTML = `
+        <div class="mesa-header">
+            <h2><span class="mesa-rotulo">Mesa</span> <span class="mesa-numero">${escaparHtml(section.dataset.numero)}</span></h2>
+            <span class="mesa-status">${rotuloEstadoMesa(section)}</span>
+        </div>
+        <div class="mesa-meta">
+            <span>${itens > 0 ? `${itens} ${itens === 1 ? 'item' : 'itens'}` : 'Sem pedidos'}</span>
+        </div>
+        <div class="mesa-rodape">${rodape}</div>
+    `;
+}
+
+function criarMesaHTML(mesa, grid) {
     const novaMesa = document.createElement('section');
-    novaMesa.className = `mesa-card mesa-estado-${mesa.estado_visual || (mesa.status === 'ocupada' ? 'ocupada' : 'livre')}`;
+    novaMesa.className = 'mesa-card';
+    novaMesa.tabIndex = 0;
+    novaMesa.setAttribute('role', 'button');
     novaMesa.dataset.id = mesa.id;
     novaMesa.dataset.numero = mesa.numero;
+    novaMesa.dataset.area = AREAS_MESA[mesa.area] ? mesa.area : 'salao';
+    novaMesa.dataset.formato = mesa.formato || 'quadrada';
+    novaMesa.dataset.mapaX = mesa.mapa_x ?? '';
+    novaMesa.dataset.mapaY = mesa.mapa_y ?? '';
     novaMesa.dataset.estadoVisual = mesa.estado_visual || (mesa.status === 'ocupada' ? 'ocupada' : 'livre');
     novaMesa.dataset.minutosSemPedido = mesa.minutos_sem_pedido ?? '';
     novaMesa.dataset.ultimoPedido = mesa.ultimo_pedido || '';
     novaMesa.dataset.impressa = String(Boolean(mesa.conta_impressa));
     novaMesa.dataset.fechamentoParcial = String(Boolean(mesa.fechamento_parcial));
+    novaMesa.dataset.itens = Number(mesa.itens_abertos || 0);
+    novaMesa.dataset.total = Number(mesa.total_aberto || 0);
     novaMesa.pedidos = [];
-    const estadoLabel = {
-        livre: 'Livre',
-        ocupada: 'Ocupada',
-        inativa: 'Sem pedido 30+ min',
-        fechamento_pendente: 'Impressa / parcial'
-    }[novaMesa.dataset.estadoVisual] || 'Livre';
-    novaMesa.innerHTML = `
-        <div class="mesa-header">
-            <h2>Mesa ${escaparHtml(mesa.numero)}</h2>
-            <span class="mesa-status ${novaMesa.dataset.estadoVisual}">● ${estadoLabel}</span>
-        </div>
-        <div class="mesa-info">
-            <span>${Number(mesa.itens_abertos || 0)} itens</span>
-            <span>${formatMoney(mesa.total_aberto || 0)}</span>
-        </div>
-        <span class="mesa-info-extra">${mesa.estado_visual === 'inativa'
-        ? `Sem novos pedidos há ${Number(mesa.minutos_sem_pedido)} minutos`
-        : mesa.conta_impressa ? 'Conta impressa'
-            : mesa.fechamento_parcial ? 'Fechamento parcial registrado' : '&nbsp;'}</span>
-    `;
-    novaMesa.onclick = function () {
-        abrirMesa(this);
-    };
-    container.appendChild(novaMesa);
+    desenharCartaoMesa(novaMesa);
+    novaMesa.addEventListener('click', () => selecionarMesaPeloUsuario(novaMesa));
+    novaMesa.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            selecionarMesaPeloUsuario(novaMesa);
+        }
+    });
+    grid.appendChild(novaMesa);
+}
+
+function renderizarGradeMesas(mesas) {
+    const container = document.getElementById('mesas');
+    container.innerHTML = '';
+    for (const area of Object.keys(AREAS_MESA)) {
+        const daArea = mesas.filter((mesa) => (AREAS_MESA[mesa.area] ? mesa.area : 'salao') === area);
+        if (!daArea.length) continue;
+        const grupo = document.createElement('div');
+        grupo.className = 'mesas-grupo';
+        grupo.dataset.area = area;
+        const livres = daArea.filter((mesa) => mesa.estado_visual === 'livre').length;
+        grupo.innerHTML = `
+            <div class="mesas-grupo-titulo"><h3>${AREAS_MESA[area]}</h3><small>${livres} de ${daArea.length} livres</small></div>
+            <div class="mesas-grid"></div>
+        `;
+        const grid = grupo.querySelector('.mesas-grid');
+        daArea.forEach((mesa) => criarMesaHTML(mesa, grid));
+        container.appendChild(grupo);
+    }
+    aplicarFiltroArea();
 }
 
 function atualizarResumoMesas(mesas) {
@@ -201,6 +257,7 @@ async function abrirMesa(section) {
         pedidosDesmarcadosParaImpressao = new Set();
     }
     mesaSelecionada = section;
+    marcarMesaSelecionada(mesaIdAtual);
 
     // Carrega os pedidos do banco
     try {
@@ -418,26 +475,13 @@ function atualizarTotalSelecionado(painel, pedidos) {
 // ===== ATUALIZAR STATUS VISUAL DA MESA =====
 function atualizarStatusMesa(section) {
     if (!section) return;
-    const statusEl = section.querySelector('.mesa-status');
-    const infoEl = section.querySelector('.mesa-info');
     const qtd = (section.pedidos || []).reduce((soma, pedido) => soma + Number(pedido.quantidade || 0), 0);
     const total = section.pedidos?.reduce((acc, p) => acc + (p.preco * p.quantidade), 0) || 0;
-    const estadoVisual = qtd > 0 ? section.dataset.estadoVisual || 'ocupada' : 'livre';
-    section.classList.remove('mesa-estado-livre', 'mesa-estado-ocupada', 'mesa-estado-inativa', 'mesa-estado-fechamento_pendente');
-    section.classList.add(`mesa-estado-${estadoVisual}`);
-    if (statusEl) {
-        const labels = {
-            livre: '● Livre',
-            ocupada: '● Ocupada',
-            inativa: '● Sem pedidos 30+ min',
-            fechamento_pendente: '● Impressa / parcial'
-        };
-        statusEl.textContent = labels[estadoVisual] || labels.ocupada;
-        statusEl.className = `mesa-status ${estadoVisual}`;
-    }
-    if (infoEl) {
-        infoEl.innerHTML = `<span>${Number(qtd)} itens</span><span>${formatMoney(total)}</span>`;
-    }
+    section.dataset.itens = qtd;
+    section.dataset.total = total;
+    section.dataset.estadoVisual = qtd > 0 ? section.dataset.estadoVisual || 'ocupada' : 'livre';
+    desenharCartaoMesa(section);
+    renderizarMapaMesas();
 }
 
 // ===== FUNÇÕES DO CARDÁPIO =====
@@ -787,6 +831,7 @@ function fecharPainel() {
         </div>
     `;
     mesaSelecionada = null;
+    marcarMesaSelecionada(null);
 }
 
 // ===== IMPRIMIR CONTA =====
@@ -977,6 +1022,9 @@ document.addEventListener('click', (event) => {
         case 'imprimir-conta': imprimirConta(); break;
         case 'fechar-conta': fecharConta(); break;
         case 'voltar-mesa': if (mesaSelecionada) abrirMesa(mesaSelecionada); break;
+        case 'trocar-vista': mostrarVistaMesas(alvo.dataset.vista); break;
+        case 'filtrar-area': filtrarAreaMesas(alvo.dataset.area); break;
+        case 'organizar-mapa': alternarOrganizarMapa(); break;
         default: break;
     }
 });
@@ -985,3 +1033,254 @@ document.addEventListener('change', (event) => {
     const campo = event.target.closest('[data-rascunho-campo]');
     if (campo) atualizarItemRascunho(Number(campo.dataset.index), campo.dataset.rascunhoCampo, campo.value);
 });
+// ===== VISTAS: GRADE / MAPA, FILTRO POR ÁREA E ORGANIZAÇÃO DO MAPA =====
+const CHAVE_VISTA_MESAS = 'gerenciador-vista-mesas';
+const CHAVE_AREA_MESAS = 'gerenciador-area-mesas';
+// Retângulos (em % da planta) onde as mesas de cada área são distribuídas automaticamente.
+const LIMITES_AREA_MAPA = {
+    salao: { x0: 3, x1: 47, y0: 9, y1: 46 },
+    varanda: { x0: 51, x1: 97, y0: 9, y1: 36 },
+    areia: { x0: 1, x1: 99, y0: 60, y1: 82 }
+};
+let vistaMesas = 'grade';
+let areaFiltroMesas = 'todas';
+let organizandoMapa = false;
+let arrastandoMesa = false;
+
+function lerPreferencia(chave) {
+    try { return localStorage.getItem(chave); } catch { return null; }
+}
+
+function salvarPreferencia(chave, valor) {
+    try { localStorage.setItem(chave, valor); } catch { /* navegação privada */ }
+}
+
+function cartoesDeMesa() {
+    return [...document.querySelectorAll('#mesas .mesa-card')];
+}
+
+function selecionarMesaPeloUsuario(section) {
+    abrirMesa(section);
+    // Em telas estreitas o painel fica abaixo das mesas: leva o usuário até ele.
+    if (window.matchMedia('(max-width: 1024px)').matches) {
+        document.getElementById('painel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+}
+
+function marcarMesaSelecionada(mesaId) {
+    document.querySelectorAll('.mesa-card.is-selecionada, .mapa-mesa.is-selecionada')
+        .forEach((elemento) => elemento.classList.remove('is-selecionada'));
+    if (mesaId === null || mesaId === undefined) return;
+    document.querySelector(`#mesas [data-id="${Number(mesaId)}"]`)?.classList.add('is-selecionada');
+    document.querySelector(`#mesasMapaMesas [data-mesa-id="${Number(mesaId)}"]`)?.classList.add('is-selecionada');
+}
+
+function mostrarVistaMesas(vista) {
+    vistaMesas = vista === 'mapa' ? 'mapa' : 'grade';
+    document.querySelectorAll('[data-action="trocar-vista"]').forEach((botao) => {
+        botao.setAttribute('aria-pressed', String(botao.dataset.vista === vistaMesas));
+    });
+    document.getElementById('mesas').hidden = vistaMesas !== 'grade';
+    document.getElementById('mesasMapaWrap').hidden = vistaMesas !== 'mapa';
+    document.getElementById('btnOrganizarMapa').hidden = vistaMesas !== 'mapa';
+    if (vistaMesas !== 'mapa' && organizandoMapa) alternarOrganizarMapa();
+    salvarPreferencia(CHAVE_VISTA_MESAS, vistaMesas);
+}
+
+function filtrarAreaMesas(area) {
+    areaFiltroMesas = AREAS_MESA[area] ? area : 'todas';
+    salvarPreferencia(CHAVE_AREA_MESAS, areaFiltroMesas);
+    aplicarFiltroArea();
+}
+
+function aplicarFiltroArea() {
+    document.querySelectorAll('[data-action="filtrar-area"]').forEach((botao) => {
+        botao.setAttribute('aria-pressed', String(botao.dataset.area === areaFiltroMesas));
+    });
+    document.querySelectorAll('#mesas .mesas-grupo').forEach((grupo) => {
+        grupo.hidden = areaFiltroMesas !== 'todas' && grupo.dataset.area !== areaFiltroMesas;
+    });
+    document.querySelectorAll('#mesasMapaMesas .mapa-mesa').forEach((pino) => {
+        pino.classList.toggle('is-filtrada', areaFiltroMesas !== 'todas' && pino.dataset.area !== areaFiltroMesas);
+    });
+}
+
+/** Área da planta em que um ponto (em %) cai. */
+function areaDoPonto(x, y) {
+    if (y >= 49) return 'areia';
+    return x < 49 ? 'salao' : 'varanda';
+}
+
+/** Posição de cada mesa: a salva no banco ou uma vaga automática dentro da área. */
+function calcularPosicoesMapa(cartoes) {
+    const posicoes = new Map();
+    for (const area of Object.keys(AREAS_MESA)) {
+        const semPosicao = cartoes.filter((c) => c.dataset.area === area && c.dataset.mapaX === '');
+        const limite = LIMITES_AREA_MAPA[area];
+        const largura = limite.x1 - limite.x0;
+        const altura = limite.y1 - limite.y0;
+        // A planta é mais larga que alta (16:10.5): corrige a proporção ao escolher colunas.
+        const proporcao = (largura * 16) / (altura * 10.5);
+        const colunas = Math.max(1, Math.min(semPosicao.length, Math.round(Math.sqrt(semPosicao.length * proporcao))));
+        const linhas = Math.max(1, Math.ceil(semPosicao.length / colunas));
+        semPosicao.forEach((cartao, indice) => {
+            const coluna = indice % colunas;
+            const linha = Math.floor(indice / colunas);
+            // Cada mesa fica no centro da sua célula; linhas alternadas na areia ficam desencontradas.
+            const deslocamento = area === 'areia' && linha % 2 ? 0.5 : 0;
+            posicoes.set(cartao.dataset.id, {
+                x: limite.x0 + (largura * Math.min(coluna + 0.5 + deslocamento, colunas)) / (colunas + (area === 'areia' && linhas > 1 ? 0.5 : 0)),
+                y: limite.y0 + (altura * (linha + 0.5)) / linhas
+            });
+        });
+    }
+    for (const cartao of cartoes) {
+        if (cartao.dataset.mapaX !== '') {
+            posicoes.set(cartao.dataset.id, { x: Number(cartao.dataset.mapaX), y: Number(cartao.dataset.mapaY) });
+        }
+    }
+    return posicoes;
+}
+
+function textoPinoMesa(cartao) {
+    const estado = cartao.dataset.estadoVisual;
+    if (estado === 'livre') return 'livre';
+    if (estado === 'fechamento_pendente') return 'conta';
+    const minutos = cartao.dataset.minutosSemPedido;
+    return minutos === '' ? `${cartao.dataset.itens} itens` : formatarMinutos(Number(minutos));
+}
+
+function renderizarMapaMesas() {
+    if (arrastandoMesa) return;
+    const camada = document.getElementById('mesasMapaMesas');
+    if (!camada) return;
+    const cartoes = cartoesDeMesa();
+    const posicoes = calcularPosicoesMapa(cartoes);
+    const selecionadaId = mesaSelecionada ? Number(mesaSelecionada.dataset.id) : null;
+    camada.innerHTML = '';
+    for (const cartao of cartoes) {
+        const { x, y } = posicoes.get(cartao.dataset.id);
+        if (cartao.dataset.area === 'areia') {
+            const sombra = document.createElement('span');
+            sombra.className = 'mapa-guarda-sol';
+            sombra.style.left = `${x}%`;
+            sombra.style.top = `${y}%`;
+            camada.appendChild(sombra);
+        }
+        const pino = document.createElement('button');
+        pino.type = 'button';
+        pino.className = `mapa-mesa formato-${cartao.dataset.formato} mesa-estado-${cartao.dataset.estadoVisual}`;
+        if (Number(cartao.dataset.id) === selecionadaId) pino.classList.add('is-selecionada');
+        pino.dataset.mesaId = cartao.dataset.id;
+        pino.dataset.area = cartao.dataset.area;
+        pino.style.left = `${x}%`;
+        pino.style.top = `${y}%`;
+        pino.setAttribute('aria-label', `Mesa ${cartao.dataset.numero}, ${rotuloEstadoMesa(cartao)}`);
+        pino.innerHTML = `<b>${escaparHtml(cartao.dataset.numero)}</b><i>${escaparHtml(textoPinoMesa(cartao))}</i>`;
+        pino.addEventListener('pointerdown', iniciarArrasteMesa);
+        pino.addEventListener('click', (event) => {
+            if (organizandoMapa) {
+                event.preventDefault();
+                return;
+            }
+            selecionarMesaPeloUsuario(cartao);
+        });
+        camada.appendChild(pino);
+    }
+    aplicarFiltroArea();
+}
+
+function alternarOrganizarMapa() {
+    organizandoMapa = !organizandoMapa;
+    document.getElementById('mesasMapa').classList.toggle('is-organizando', organizandoMapa);
+    const botao = document.getElementById('btnOrganizarMapa');
+    botao.setAttribute('aria-pressed', String(organizandoMapa));
+    botao.textContent = organizandoMapa ? 'Concluir' : 'Organizar mapa';
+    document.getElementById('mapaDica').textContent = organizandoMapa
+        ? 'Arraste as mesas para o lugar certo. Toque numa mesa para trocar o formato.'
+        : 'Em telas pequenas, arraste o mapa para o lado.';
+}
+
+async function salvarLayoutMesa(mesaId, dados) {
+    const message = document.getElementById('managerMessage');
+    try {
+        const response = await window.apiFetch(`${API_BASE_URL}/mesas/${Number(mesaId)}/layout`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(dados)
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || `Falha ao salvar (${response.status})`);
+        return result;
+    } catch (error) {
+        message.textContent = `Não foi possível salvar a posição da mesa: ${error.message}`;
+        message.hidden = false;
+        await carregarMesas();
+        return null;
+    }
+}
+
+const PROXIMO_FORMATO = { quadrada: 'redonda', redonda: 'retangular', retangular: 'quadrada' };
+
+function iniciarArrasteMesa(event) {
+    if (!organizandoMapa || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    const pino = event.currentTarget;
+    const mapa = document.getElementById('mesasMapa');
+    const cartao = document.querySelector(`#mesas [data-id="${pino.dataset.mesaId}"]`);
+    if (!cartao) return;
+    event.preventDefault();
+    pino.setPointerCapture(event.pointerId);
+    const inicio = { x: event.clientX, y: event.clientY };
+    let moveu = false;
+    let ponto = null;
+    arrastandoMesa = true;
+
+    const mover = (ev) => {
+        if (!moveu && Math.hypot(ev.clientX - inicio.x, ev.clientY - inicio.y) < 5) return;
+        moveu = true;
+        pino.classList.add('is-arrastando');
+        const caixa = mapa.getBoundingClientRect();
+        ponto = {
+            x: Math.min(96, Math.max(4, ((ev.clientX - caixa.left) / caixa.width) * 100)),
+            y: Math.min(80, Math.max(8, ((ev.clientY - caixa.top) / caixa.height) * 100))
+        };
+        pino.style.left = `${ponto.x}%`;
+        pino.style.top = `${ponto.y}%`;
+    };
+
+    const soltar = async () => {
+        pino.removeEventListener('pointermove', mover);
+        pino.removeEventListener('pointerup', soltar);
+        pino.removeEventListener('pointercancel', soltar);
+        pino.classList.remove('is-arrastando');
+        arrastandoMesa = false;
+        let dados;
+        if (moveu && ponto) {
+            const area = areaDoPonto(ponto.x, ponto.y);
+            dados = { mapa_x: Number(ponto.x.toFixed(2)), mapa_y: Number(ponto.y.toFixed(2)), area };
+            // Ao levar uma mesa para a areia ela vira redonda (com guarda-sol); ao sair, volta a quadrada.
+            if (area !== cartao.dataset.area) {
+                if (area === 'areia' && cartao.dataset.formato === 'quadrada') dados.formato = 'redonda';
+                if (area !== 'areia' && cartao.dataset.formato === 'redonda') dados.formato = 'quadrada';
+            }
+        } else {
+            dados = { formato: PROXIMO_FORMATO[cartao.dataset.formato] || 'quadrada' };
+        }
+        const salvo = await salvarLayoutMesa(cartao.dataset.id, dados);
+        if (!salvo) return;
+        const areaMudou = salvo.area !== cartao.dataset.area;
+        cartao.dataset.area = salvo.area;
+        cartao.dataset.formato = salvo.formato;
+        cartao.dataset.mapaX = salvo.mapa_x ?? '';
+        cartao.dataset.mapaY = salvo.mapa_y ?? '';
+        if (areaMudou) await carregarMesas();
+        else renderizarMapaMesas();
+    };
+
+    pino.addEventListener('pointermove', mover);
+    pino.addEventListener('pointerup', soltar);
+    pino.addEventListener('pointercancel', soltar);
+}
+
+areaFiltroMesas = AREAS_MESA[lerPreferencia(CHAVE_AREA_MESAS)] ? lerPreferencia(CHAVE_AREA_MESAS) : 'todas';
+mostrarVistaMesas(lerPreferencia(CHAVE_VISTA_MESAS) === 'mapa' ? 'mapa' : 'grade');

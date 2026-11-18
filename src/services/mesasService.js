@@ -58,6 +58,8 @@ export async function listMesas() {
     `);
     return result.rows.map((row) => ({
         ...row,
+        mapa_x: row.mapa_x === null ? null : Number(row.mapa_x),
+        mapa_y: row.mapa_y === null ? null : Number(row.mapa_y),
         itens_abertos: Number(row.itens_abertos),
         total_aberto: Number(row.total_aberto),
         minutos_sem_pedido: row.minutos_sem_pedido === null ? null : Number(row.minutos_sem_pedido)
@@ -113,6 +115,26 @@ export async function updateMesaStatus(mesaId, status) {
         const result = await client.query("UPDATE mesas SET status = $1 WHERE id = $2 RETURNING *", [status, mesaId]);
         return result.rows[0];
     });
+}
+
+/** Atualiza área, formato e/ou posição no mapa. Campos ausentes ficam como estão. */
+export async function updateMesaLayout(mesaId, { area, formato, mapaX, mapaY, posicaoInformada }) {
+    const result = await database.query(`
+        UPDATE mesas SET
+            area = COALESCE($2, area),
+            formato = COALESCE($3, formato),
+            mapa_x = CASE WHEN $6 THEN $4::numeric ELSE mapa_x END,
+            mapa_y = CASE WHEN $6 THEN $5::numeric ELSE mapa_y END
+        WHERE id = $1
+        RETURNING id, numero, area, formato, mapa_x, mapa_y
+    `, [mesaId, area ?? null, formato ?? null, mapaX, mapaY, posicaoInformada]);
+    const row = result.rows[0];
+    if (!row) throw httpError("Mesa não encontrada", 404);
+    return {
+        ...row,
+        mapa_x: row.mapa_x === null ? null : Number(row.mapa_x),
+        mapa_y: row.mapa_y === null ? null : Number(row.mapa_y)
+    };
 }
 
 export async function deleteMesa(mesaId) {

@@ -32,6 +32,46 @@ export const atualizarMesa = handle("Não foi possível atualizar a mesa", async
     response.json(await mesas.updateMesaStatus(mesaId, status));
 });
 
+const TABLE_AREAS = new Set(["salao", "varanda", "areia"]);
+const TABLE_SHAPES = new Set(["quadrada", "redonda", "retangular"]);
+
+function parseMapCoordinate(value, field) {
+    const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+    if (typeof number !== "number" || !Number.isFinite(number) || number < 0 || number > 100) {
+        throw httpError(`${field} deve ser um número entre 0 e 100`, 400);
+    }
+    return Math.round(number * 100) / 100;
+}
+
+export const atualizarLayoutMesa = handle("Não foi possível salvar a posição da mesa", async (request, response) => {
+    const mesaId = parsePositiveInteger(request.params.id, "id");
+    const body = request.body || {};
+    const layout = { posicaoInformada: false, mapaX: null, mapaY: null };
+    if (body.area !== undefined) {
+        if (!TABLE_AREAS.has(body.area)) throw httpError("Área da mesa inválida", 400);
+        layout.area = body.area;
+    }
+    if (body.formato !== undefined) {
+        if (!TABLE_SHAPES.has(body.formato)) throw httpError("Formato da mesa inválido", 400);
+        layout.formato = body.formato;
+    }
+    const hasX = body.mapa_x !== undefined;
+    const hasY = body.mapa_y !== undefined;
+    if (hasX !== hasY) throw httpError("Informe mapa_x e mapa_y juntos", 400);
+    if (hasX) {
+        layout.posicaoInformada = true;
+        if (body.mapa_x !== null || body.mapa_y !== null) {
+            if (body.mapa_x === null || body.mapa_y === null) throw httpError("Informe mapa_x e mapa_y juntos", 400);
+            layout.mapaX = parseMapCoordinate(body.mapa_x, "mapa_x");
+            layout.mapaY = parseMapCoordinate(body.mapa_y, "mapa_y");
+        }
+    }
+    if (!layout.area && !layout.formato && !layout.posicaoInformada) {
+        throw httpError("Nada para atualizar: envie area, formato ou mapa_x/mapa_y", 400);
+    }
+    response.json(await mesas.updateMesaLayout(mesaId, layout));
+});
+
 export const deletarMesa = handle("Não foi possível remover a mesa", async (request, response) => {
     await mesas.deleteMesa(parsePositiveInteger(request.params.id, "id"));
     response.json({ message: "Mesa removida" });
