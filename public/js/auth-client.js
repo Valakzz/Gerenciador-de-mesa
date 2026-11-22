@@ -7,7 +7,15 @@
   const isWaiterRoute = route === '/garcom';
   const isAdminRoute = ['/gerenciador', '/caixa', '/estoque'].includes(route);
   const IDEMPOTENT_POSTS = new Set(['/api/pedidos', '/api/pedidos/fechar']);
+  // Token de administrador já validado nesta aba: reaproveitado nas outras telas
+  // administrativas e na cozinha, para o admin não digitar o token a cada tela.
+  const adminTokenKey = 'restaurantAccessToken:v2:admin';
+  const acceptsAdminToken = isAdminRoute || route === '/cozinha';
   let credentialsRequest = null;
+
+  if (acceptsAdminToken && !sessionStorage.getItem(tokenStorageKey) && sessionStorage.getItem(adminTokenKey)) {
+    sessionStorage.setItem(tokenStorageKey, sessionStorage.getItem(adminTokenKey));
+  }
 
   function createRequestId() {
     if (crypto.randomUUID) return crypto.randomUUID();
@@ -99,6 +107,9 @@
 
   window.createRequestId = createRequestId;
   window.clearRestaurantAccessToken = () => {
+    if (sessionStorage.getItem(adminTokenKey) === sessionStorage.getItem(tokenStorageKey)) {
+      sessionStorage.removeItem(adminTokenKey);
+    }
     sessionStorage.removeItem(tokenStorageKey);
     if (isWaiterRoute) sessionStorage.removeItem(waiterNicknameKey);
   };
@@ -134,11 +145,13 @@
     };
 
     let response = await send();
+    if (isAdminRoute && response.ok && usedToken) sessionStorage.setItem(adminTokenKey, usedToken);
     // Token inválido em qualquer tela, ou token sem perfil de administrador numa tela administrativa:
     // descarta o token salvo, pede outro uma única vez e repete a chamada.
     if (response.status === 401 || (isAdminRoute && response.status === 403)) {
       // Só descarta se outra chamada ainda não tiver obtido um token novo.
       if (sessionStorage.getItem(tokenStorageKey) === usedToken) sessionStorage.removeItem(tokenStorageKey);
+      if (sessionStorage.getItem(adminTokenKey) === usedToken) sessionStorage.removeItem(adminTokenKey);
       await requestCredentials(response.status === 401
         ? 'Token inválido ou expirado. Informe o token novamente.'
         : 'Acesso negado. Esta tela exige o ADMIN_TOKEN.');

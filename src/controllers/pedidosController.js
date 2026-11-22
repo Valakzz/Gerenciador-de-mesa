@@ -17,6 +17,10 @@ export const listarPedidosAtivos = handle("Não foi possível carregar os pedido
     response.json(await pedidos.listKitchenItems());
 });
 
+export const resumoPedidosDoDia = handle("Não foi possível contar os pedidos do dia", async (_request, response) => {
+    response.json(await pedidos.countTodayOrders());
+});
+
 export const listarPedidosDaMesa = handle("Não foi possível carregar os pedidos da mesa", async (request, response) => {
     response.json(await pedidos.listMesaItems(parsePositiveInteger(request.params.mesaId, "mesaId")));
 });

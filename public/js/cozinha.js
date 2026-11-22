@@ -14,9 +14,10 @@ const state = {
   notificationCursor: null,
   pollingNotifications: false,
   processedNotificationIds: new Set(),
-  highlightedOrders: new Set(),
-  notificationMessages: []
+  isAdmin: false
 };
+
+const CANCELABLE_STATUSES = new Set(['pendente', 'em_preparo', 'pronto', 'entregue']);
 
 
 function setStatusBadge(text, isOffline = false) {
@@ -63,7 +64,6 @@ function renderPedidoCard(pedido) {
   const observacao = pedido.observacao ? String(pedido.observacao).trim() : 'Sem observações';
   const mesaLabel = pedido.mesa_numero ? `Mesa ${pedido.mesa_numero}` : `Mesa ${pedido.mesa_id}`;
   const orderId = String(pedido.pedido_cabecalho_id || pedido.id);
-  const highlighted = state.highlightedOrders.has(orderId);
 
   let actions = '';
   if (status === 'pendente') {
@@ -72,11 +72,18 @@ function renderPedidoCard(pedido) {
     actions = `<button class="btn-success" data-action="pronto" data-id="${pedido.id}">Marcar pronto</button>`;
   }
 
+  const cancelButton = state.isAdmin && CANCELABLE_STATUSES.has(status)
+    ? `<button class="cancel-item" type="button" data-cancel-id="${pedido.id}" title="Cancelar item" aria-label="Cancelar ${escapeHtml(pedido.comida_nome || 'item')} do pedido #${escapeHtml(orderId)}">×</button>`
+    : '';
+
   return `
-    <div class="pedido-card${highlighted ? ' new-order' : ''}" data-order-id="${escapeHtml(orderId)}">
+    <div class="pedido-card" data-order-id="${escapeHtml(orderId)}">
       <div class="pedido-header">
         <div><span class="pedido-number">Pedido #${escapeHtml(orderId)}</span><br><span class="mesa">${escapeHtml(mesaLabel)}</span></div>
-        <span class="badge ${status}">${escapeHtml(STATUS_LABELS[status] || status)}</span>
+        <div class="pedido-header-right">
+          <span class="badge ${status}">${escapeHtml(STATUS_LABELS[status] || status)}</span>
+          ${cancelButton}
+        </div>
       </div>
       <div class="pedido-item">${escapeHtml(pedido.comida_nome || 'Produto')}</div>
       <div class="pedido-meta">
@@ -114,12 +121,10 @@ function renderPedidos() {
   const countPending = document.getElementById('countPending');
   const countPreparing = document.getElementById('countPreparing');
   const countReady = document.getElementById('countReady');
-  const countTotal = document.getElementById('countTotal');
 
   if (countPending) countPending.textContent = String(grouped.pendente.length);
   if (countPreparing) countPreparing.textContent = String(grouped.em_preparo.length);
   if (countReady) countReady.textContent = String((grouped.pronto || []).length + (grouped.entregue || []).length);
-  if (countTotal) countTotal.textContent = String(pedidos.length);
 
   document.getElementById('pendingList').innerHTML = listIds.pendingList.length
     ? listIds.pendingList.map(renderPedidoCard).join('')
@@ -134,7 +139,21 @@ function renderPedidos() {
     : createEmptyState('Nenhum pedido pronto');
 }
 
+/** "Pedidos hoje": todos os pedidos lançados no dia, não só os que estão na tela. */
+async function carregarTotalDoDia() {
+  try {
+    const response = await window.apiFetch(`${API_BASE_URL}/pedidos/resumo-dia`, { method: 'GET', headers: getRoleHeader() });
+    if (!response.ok) return;
+    const payload = await response.json();
+    const countTotal = document.getElementById('countTotal');
+    if (countTotal) countTotal.textContent = String(payload.total_pedidos ?? 0);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
 async function carregarPedidos() {
+  carregarTotalDoDia();
   try {
     const response = await window.apiFetch(`${API_BASE_URL}/pedidos/ativos`, {
       method: 'GET',
@@ -163,17 +182,7 @@ async function carregarPedidos() {
 }
 
 function showOrderNotification(event) {
-  const orderId = String(event.pedido_id);
-  const message = `Novo pedido #${orderId} recebido para a Mesa ${event.mesa_numero}.`;
-  state.notificationMessages = [message, ...state.notificationMessages].slice(0, 5);
-  const banner = document.getElementById('orderNotifications');
-  banner.textContent = state.notificationMessages.join(' ');
-  banner.hidden = false;
-  state.highlightedOrders.add(orderId);
-  window.setTimeout(() => {
-    state.highlightedOrders.delete(orderId);
-    renderPedidos();
-  }, 15000);
+  // Sem faixa de texto: o cartão pendente já fica pulsando até alguém iniciar o preparo.
   window.restaurantSounds.enqueue(event);
 }
 
@@ -243,7 +252,45 @@ async function atualizarStatusPedido(pedidoId, novoStatus) {
   }
 }
 
+async function cancelarItem(pedidoId) {
+  const pedido = state.pedidos.find((item) => Number(item.id) === pedidoId);
+  const nome = pedido?.comida_nome || 'este item';
+  const mesa = pedido?.mesa_numero ? ` da Mesa ${pedido.mesa_numero}` : '';
+  if (!window.confirm(`Cancelar ${nome}${mesa}?`)) return;
+  try {
+    const response = await window.apiFetch(`${API_BASE_URL}/pedidos/${pedidoId}`, {
+      method: 'DELETE',
+      headers: getRoleHeader()
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || 'Erro ao cancelar o item');
+    await carregarPedidos();
+  } catch (error) {
+    console.error(error);
+    alert(error.message || 'Erro ao cancelar o item');
+  }
+}
+
+/** Só o admin vê o "×" de cancelar na cozinha. */
+async function carregarSessao() {
+  try {
+    const response = await window.apiFetch(`${API_BASE_URL}/sessao`, { method: 'GET', headers: getRoleHeader() });
+    if (!response.ok) return;
+    const payload = await response.json();
+    state.isAdmin = payload.perfil === 'admin';
+    if (state.isAdmin) renderPedidos();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
 document.addEventListener('click', (event) => {
+  const cancelButton = event.target.closest('[data-cancel-id]');
+  if (cancelButton) {
+    const pedidoId = Number(cancelButton.dataset.cancelId);
+    if (pedidoId) cancelarItem(pedidoId);
+    return;
+  }
   const button = event.target.closest('[data-action]');
   if (!button) return;
   const pedidoId = Number(button.dataset.id);
@@ -252,6 +299,7 @@ document.addEventListener('click', (event) => {
   atualizarStatusPedido(pedidoId, nextStatus);
 });
 
+carregarSessao();
 carregarPedidos();
 pollOrderNotifications();
 // Atualiza quando o servidor avisa de mudanças (SSE), com verificação de segurança periódica.

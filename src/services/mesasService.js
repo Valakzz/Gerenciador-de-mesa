@@ -24,11 +24,12 @@ export async function listMesas() {
                    COALESCE(SUM(${OPEN_QTY}), 0)::int AS item_count,
                    COALESCE(SUM(pi.preco_unitario_snapshot * ${OPEN_QTY}), 0)::numeric(12, 2) AS total,
                    MAX(p.criado_em) FILTER (WHERE ${OPEN_QTY} > 0) AS ultimo_pedido,
-                   BOOL_OR(EXISTS (
-                       SELECT 1 FROM pedido_itens paid_item
+                   MAX((
+                       SELECT MAX(h.criado_em) FROM pedido_itens paid_item
                        JOIN historico_itens hi ON hi.pedido_item_id = paid_item.id
+                       JOIN historico_pedidos h ON h.id = hi.historico_id
                        WHERE paid_item.pedido_id = p.id
-                   )) AS fechamento_parcial
+                   )) AS parcial_em
             FROM pedidos p
             JOIN pedido_itens pi ON pi.pedido_id = p.id
             WHERE p.status = 'aberto' AND pi.status_preparo <> 'cancelado'
@@ -41,10 +42,12 @@ export async function listMesas() {
                CASE WHEN a.ultimo_pedido IS NULL THEN NULL
                    ELSE FLOOR(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - a.ultimo_pedido)) / 60)::int
                END AS minutos_sem_pedido,
-               (a.item_count > 0 AND COALESCE(a.fechamento_parcial, FALSE)) AS fechamento_parcial,
-               (a.item_count > 0 AND imp.mesa_id IS NOT NULL) AS conta_impressa,
+               -- Impressão e pagamento parcial só valem enquanto não houver pedido mais novo:
+               -- um pedido feito depois deixa a mesa "ocupada" (verde) de novo.
+               COALESCE(a.item_count > 0 AND a.parcial_em >= a.ultimo_pedido, FALSE) AS fechamento_parcial,
+               COALESCE(a.item_count > 0 AND imp.impresso_em >= a.ultimo_pedido, FALSE) AS conta_impressa,
                CASE
-                   WHEN a.item_count > 0 AND (imp.mesa_id IS NOT NULL OR COALESCE(a.fechamento_parcial, FALSE))
+                   WHEN a.item_count > 0 AND (imp.impresso_em >= a.ultimo_pedido OR a.parcial_em >= a.ultimo_pedido)
                        THEN 'fechamento_pendente'
                    WHEN a.item_count > 0 AND a.ultimo_pedido <= CURRENT_TIMESTAMP - INTERVAL '30 minutes'
                        THEN 'inativa'

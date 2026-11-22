@@ -25,6 +25,9 @@
         <div class="header-actions">
             <button class="btn-voltar" type="button" data-action="atualizar-mesas">🔄 Atualizar</button>
             <a class="btn-voltar manager-stock-link" href="/estoque">📦 Estoque</a>
+            <a class="btn-voltar manager-stock-link" href="/caixa">💵 Caixa</a>
+            <a class="btn-voltar manager-stock-link" href="/cozinha">👨‍🍳 Cozinha</a>
+            <a class="btn-voltar manager-stock-link" href="/cardapio" target="_blank" rel="noopener">📖 Cardápio online</a>
             <button class="btn-primary" type="button" data-action="nova-mesa">➕ Nova Mesa</button>
         </div>
     </div>
@@ -38,18 +41,12 @@
             <!-- MESAS -->
             <div class="mesas-container" id="mesasContainer">
                 <div id="managerMessage" class="manager-message" role="status" hidden></div>
-                <section class="mesa-overview" aria-label="Resumo das mesas">
-                    <div class="mesa-overview-stat free"><strong id="countLivre">0</strong><span>Livres</span></div>
-                    <div class="mesa-overview-stat occupied"><strong id="countOcupada">0</strong><span>Ocupadas</span></div>
-                    <div class="mesa-overview-stat closing"><strong id="countClosing">0</strong><span>Impressas / parciais</span></div>
-                    <div class="mesa-overview-stat inactive"><strong id="countInactive">0</strong><span>Sem pedidos há 30+ min</span></div>
+                <section class="mesa-overview" aria-label="Resumo e legenda dos estados das mesas">
+                    <span class="mesa-overview-stat free"><i class="legend-dot free"></i><strong id="countLivre">0</strong> Livres</span>
+                    <span class="mesa-overview-stat occupied"><i class="legend-dot occupied"></i><strong id="countOcupada">0</strong> Ocupadas</span>
+                    <span class="mesa-overview-stat closing"><i class="legend-dot closing"></i><strong id="countClosing">0</strong> Impressas / parciais</span>
+                    <span class="mesa-overview-stat inactive"><i class="legend-dot inactive"></i><strong id="countInactive">0</strong> Sem pedidos há 30+ min</span>
                 </section>
-                <div class="mesa-legend" aria-label="Legenda dos estados das mesas">
-                    <span><i class="legend-dot free"></i> Livre</span>
-                    <span><i class="legend-dot occupied"></i> Ocupada</span>
-                    <span><i class="legend-dot closing"></i> Conta impressa ou parcial</span>
-                    <span><i class="legend-dot inactive"></i> Sem pedidos há 30+ min</span>
-                </div>
                 <div class="mesas-grid" id="mesas">
                     <div class="loading">Carregando mesas...</div>
                 </div>
@@ -93,6 +90,7 @@
     <script src="/js/realtime.js"></script>
     <script src="/js/account-split.js"></script>
     <script src="/js/money-input.js"></script>
+    <script src="/js/receipt.js"></script>
     <script src="/js/manager-cashier.js"></script>
     <script src="/js/gerenciador.js"></script>
 </body>

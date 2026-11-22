@@ -5,43 +5,85 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Estoque | Restaurante</title>
   <link rel="stylesheet" href="/css/caixa.css">
-    <link rel="stylesheet" href="/css/auth.css">
-    <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/auth.css">
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/estoque.css">
 </head>
 <body>
   <div class="shell inventory-shell">
     <header>
-      <div><h1>Estoque</h1><small>Gerenciamento administrativo</small></div>
+      <div><h1>📦 Estoque e cardápio</h1><small>Produtos do cardápio e insumos</small></div>
       <div class="header-actions">
-        <a class="secondary inventory-back" href="/gerenciador">Voltar ao gerenciador</a>
+        <a class="secondary" href="/gerenciador">Gerenciador de mesas</a>
+        <a class="secondary" href="/caixa">Caixa</a>
+        <a class="secondary" href="/cardapio" target="_blank" rel="noopener">Cardápio online</a>
         <button id="inventoryRefresh" class="secondary" type="button">Atualizar</button>
       </div>
     </header>
     <div id="inventoryMessage" class="notice" role="status" hidden></div>
     <main class="inventory-layout">
-      <section class="panel">
+      <section class="panel inventory-create">
         <h2>Cadastrar item</h2>
         <form id="inventoryCreateForm" class="inventory-form">
-          <label>Nome<input name="nome" maxlength="120" required></label>
+          <label class="inventory-span">Nome<input name="nome" maxlength="120" required></label>
+
+          <label class="inventory-check inventory-span">
+            <input name="no_cardapio" type="checkbox" checked>
+            <span>Vender no cardápio<small class="inventory-hint">Desmarque para insumo (ex.: farinha), que não aparece no cardápio</small></span>
+          </label>
+
+          <div class="inventory-product-fields inventory-span" data-product-fields>
+            <label>Categoria
+              <select name="categoria_id" data-category-select required></select>
+            </label>
+            <label>Preço (R$)<input name="preco" inputmode="decimal" placeholder="0,00" data-money required></label>
+            <label class="inventory-check inventory-span">
+              <input name="tem_preparo" type="checkbox">
+              Tem preparo — vai para a cozinha
+            </label>
+            <label class="inventory-check inventory-span">
+              <input name="controla_estoque" type="checkbox" checked>
+              <span>Controlar estoque<small class="inventory-hint">Cada pedido desconta a quantidade; sem estoque, fica indisponível</small></span>
+            </label>
+            <label class="inventory-span">Foto (opcional)<input name="foto" type="file" accept="image/jpeg,image/png,image/webp"></label>
+            <details class="inventory-new-category inventory-span">
+              <summary>➕ Nova categoria</summary>
+              <div class="inventory-new-category-body">
+                <label>Nome<input id="newCategoryName" maxlength="80" placeholder="Ex.: Drinks"></label>
+                <label>Ícone<input id="newCategoryIcon" maxlength="16" placeholder="🍹"></label>
+                <label class="inventory-check inventory-span">
+                  <input id="newCategoryPreparation" type="checkbox" checked>
+                  Produtos desta categoria têm preparo
+                </label>
+                <button id="newCategoryCreate" class="secondary inventory-span" type="button">Criar categoria</button>
+              </div>
+            </details>
+          </div>
+
+          <label class="inventory-span" data-supply-fields hidden>Categoria do insumo<input name="categoria" maxlength="80" placeholder="Ex.: Mercearia"></label>
           <label>Quantidade inicial<input name="quantidade" type="number" min="0" step="0.001" value="0" required></label>
-          <label>Unidade de medida<input name="unidade_medida" maxlength="40" placeholder="unidade, kg, litro..." required></label>
           <label>Quantidade mínima<input name="quantidade_minima" type="number" min="0" step="0.001" value="0" required></label>
-          <label>Categoria<input name="categoria" maxlength="80"></label>
-          <label>Descrição<textarea name="descricao" maxlength="500" rows="2"></textarea></label>
-          <button class="primary" type="submit">Cadastrar item</button>
+          <label class="inventory-span">Unidade de medida<input name="unidade_medida" maxlength="40" value="unidade" placeholder="unidade, kg, litro..." required></label>
+          <label class="inventory-span">Descrição<textarea name="descricao" maxlength="500" rows="2" placeholder="Aparece no cardápio online"></textarea></label>
+          <button class="primary inventory-span" type="submit">Cadastrar item</button>
         </form>
       </section>
-      <section class="panel">
-        <div class="inventory-heading">
-          <h2>Itens cadastrados</h2>
-          <label>Pesquisar<input id="inventorySearch" type="search" placeholder="Nome do item"></label>
+      <section class="inventory-list">
+        <div class="inventory-toolbar">
+          <div>
+            <h2>Itens cadastrados</h2>
+            <p id="inventorySummary" class="muted"></p>
+          </div>
+          <label class="inventory-search">Pesquisar<input id="inventorySearch" type="search" placeholder="Nome do item"></label>
         </div>
-        <div id="inventoryItems"><div class="empty">Carregando estoque...</div></div>
+        <div id="inventoryFilters" class="inventory-filters" role="toolbar" aria-label="Filtrar por categoria"></div>
+        <div id="inventoryItems" class="inventory-grid"><div class="empty">Carregando estoque...</div></div>
       </section>
     </main>
   </div>
   <script src="/js/utils.js"></script>
   <script src="/js/auth-client.js"></script>
+  <script src="/js/money-input.js"></script>
   <script src="/js/stock.js"></script>
 </body>
 </html>

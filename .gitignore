@@ -33,3 +33,6 @@ build/
 out/
 # Backups locais do banco
 backups/
+
+# Fotos enviadas pelos usuários (produtos do cardápio)
+uploads/

@@ -23,7 +23,17 @@ function descobrirIP() {
 export const server = app;
 
 function start() {
-    const httpServer = app.listen(PORT, HOST, () => {
+    // No Express 5, erros de listen (ex.: porta ocupada) chegam neste mesmo callback.
+    const httpServer = app.listen(PORT, HOST, (error) => {
+        if (error) {
+            if (error.code === "EADDRINUSE") {
+                console.error(`\n✖ A porta ${PORT} já está em uso: o servidor provavelmente já está aberto em outro terminal.\n`
+                    + `  Feche o outro (Ctrl+C nele) ou descubra quem usa a porta com: ss -ltnp | grep :${PORT}\n`);
+            } else {
+                console.error("\n✖ Não foi possível iniciar o servidor:", error.message, "\n");
+            }
+            process.exit(1);
+        }
         const ip = descobrirIP();
         // Saída propositalmente simples: só os endereços de acesso (detalhes com LOG_LEVEL=info).
         console.log("\nGerenciador de Mesas em execução\n");

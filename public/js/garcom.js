@@ -116,9 +116,11 @@ async function loadMenu() {
   state.cardapio = await foodsResponse.json();
   state.categorias = await categoriesResponse.json();
   const filter = element('categoryFilter');
+  const selected = filter.value;
   filter.innerHTML = '<option value="all">Todas as categorias</option>' + state.categorias.map((category) =>
     `<option value="${Number(category.id)}">${escapeHtml(category.nome)}</option>`
   ).join('');
+  if ([...filter.options].some((option) => option.value === selected)) filter.value = selected;
   renderMenu();
 }
 
@@ -128,10 +130,18 @@ function renderMenu() {
   const products = category === 'all'
     ? state.cardapio
     : state.cardapio.filter((product) => String(product.categoria_id) === category);
-  element('products').innerHTML = products.length ? products.map((product) => `
-    <article class="card product">
-      <div><h3>${escapeHtml(product.nome)}</h3><p>${escapeHtml(product.descricao || '')}</p><span class="price">${formatMoney(product.preco)}</span></div>
-      <button class="primary" type="button" data-add-product="${Number(product.id)}">Adicionar</button>
+  element('products').innerHTML = products.length ? products.map((product) => {
+    const unavailable = product.disponivel === false;
+    return `
+    <article class="card product ${unavailable ? 'unavailable' : ''} ${product.foto_url ? 'has-photo' : ''}" data-unavailable="${unavailable}">
+      ${product.foto_url ? `<img class="product-photo" src="${escapeHtml(product.foto_url)}" alt="" loading="lazy">` : ''}
+      <div><h3>${escapeHtml(product.nome)}</h3><p>${escapeHtml(product.descricao || '')}</p>
+        <span class="price">${formatMoney(product.preco)}</span>
+        ${unavailable ? '<span class="product-unavailable">Indisponível</span>'
+          : (product.estoque_disponivel !== null && product.estoque_disponivel !== undefined && product.estoque_disponivel <= 5
+            ? `<span class="product-stock-low">Restam ${Math.floor(product.estoque_disponivel)}</span>` : '')}
+      </div>
+      <button class="primary" type="button" data-add-product="${Number(product.id)}" ${unavailable ? 'disabled' : ''}>${unavailable ? 'Indisponível' : 'Adicionar'}</button>
       <div class="form-grid">
         <textarea rows="2" maxlength="500" data-note="${Number(product.id)}" placeholder="Observação do item" aria-label="Observação de ${escapeHtml(product.nome)}"></textarea>
         <div class="quantity-control">
@@ -144,7 +154,8 @@ function renderMenu() {
         </div>
       </div>
     </article>
-  `).join('') : '<div class="empty">Nenhum produto nesta categoria.</div>';
+  `;
+  }).join('') : '<div class="empty">Nenhum produto nesta categoria.</div>';
 }
 
 // Gera a chave de sessão usada para preservar o envio pendente de cada mesa.
@@ -298,10 +309,10 @@ async function loadMyOrders() {
 }
 
 function showReadyOrderNotification(event) {
-  state.readyNotifications = [
-    `Pedido #${event.pedido_id} da Mesa ${event.mesa_numero} está pronto para entrega!`,
-    ...state.readyNotifications
-  ].slice(0, 5);
+  const text = event.tipo === 'pedido_gerenciador'
+    ? `🔔 O gerenciador lançou o pedido #${event.pedido_id} na Mesa ${event.mesa_numero}.`
+    : `✅ Pedido #${event.pedido_id} da Mesa ${event.mesa_numero} está pronto para entrega!`;
+  state.readyNotifications = [text, ...state.readyNotifications].slice(0, 5);
   const banner = element('readyOrderNotifications');
   banner.textContent = state.readyNotifications.join(' ');
   banner.hidden = false;
@@ -371,6 +382,18 @@ function addToCart(productId, quantityValue, noteValue) {
     showMessage('A observação pode ter no máximo 500 caracteres.', 'error');
     return false;
   }
+  if (product.disponivel === false) {
+    showMessage(`${product.nome} está indisponível (sem estoque).`, 'error');
+    return false;
+  }
+  if (product.estoque_disponivel !== null && product.estoque_disponivel !== undefined) {
+    const inCart = state.cart.filter((line) => line.comida_id === Number(product.id))
+      .reduce((total, line) => total + line.quantidade, 0);
+    if (inCart + quantity > Math.floor(product.estoque_disponivel)) {
+      showMessage(`Estoque insuficiente de ${product.nome}: restam ${Math.floor(product.estoque_disponivel)}.`, 'error');
+      return false;
+    }
+  }
   const existingLine = state.cart.find((line) =>
     line.comida_id === Number(product.id) && line.observacao === note);
   if (existingLine) existingLine.quantidade += quantity;
@@ -393,8 +416,10 @@ function renderCart() {
     </div>
   `).join('') : '<div class="empty">Adicione produtos para revisar o pedido.</div>';
   document.querySelectorAll('[data-add-product], [data-quantity-change], [data-quantity], [data-note]')
-    .forEach((control) => { control.disabled = Boolean(state.pendingSubmission); });
-  element('sendOrder').textContent = state.pendingSubmission ? 'Reenviar pedido com segurança' : 'Enviar pedido para a cozinha';
+    .forEach((control) => {
+      control.disabled = Boolean(state.pendingSubmission) || control.closest('.product')?.dataset.unavailable === 'true';
+    });
+  element('sendOrder').textContent = state.pendingSubmission ? 'Reenviar pedido com segurança' : 'Enviar pedido';
   element('sendOrder').disabled = state.submitting || state.cart.length === 0;
 }
 
@@ -444,7 +469,10 @@ async function submitOrder() {
     element('retryBox').hidden = true;
     element('menuSection').hidden = true;
     renderCart();
-    showMessage('Pedido registrado e enviado para a cozinha.');
+    // Só fala em cozinha quando algum item tem preparo; bebidas prontas já saem entregues.
+    const toKitchen = (data.pedidos || []).some((item) => item.status === 'pendente');
+    showMessage(toKitchen ? 'Pedido registrado e enviado para a cozinha.' : 'Pedido registrado.');
+    loadMenu().catch(() => {});
     await refreshTableOrders();
   } catch (error) {
     if (Number.isInteger(error.status) && error.status >= 400 && error.status < 500) {
@@ -545,7 +573,11 @@ document.addEventListener('DOMContentLoaded', () => {
   pollOrderNotifications();
 });
 // Atualiza quando o servidor avisa de mudanças (SSE), com verificação de segurança periódica.
-window.subscribeToChanges(() => {
+window.subscribeToChanges((scopes = []) => {
+  // Produto novo/alterado no estoque: atualiza o cardápio do garçom na hora.
+  if (scopes.includes('cardapio') && state.cardapio.length) {
+    loadMenu().catch((error) => console.error('Não foi possível atualizar o cardápio:', error));
+  }
   if (state.mesa) refreshTableOrders();
   else loadTables();
   loadMyOrders();

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { applyOrderStockChanges } from "./estoqueService.js";
 import { database } from "../config/database.js";
 import { httpError } from "../lib/errors.js";
 import { withTransaction } from "../lib/transaction.js";
@@ -79,6 +80,20 @@ async function getItemViewRows({ mesaId, kitchenOnly = false } = {}) {
 
 export function listKitchenItems() {
     return getItemViewRows({ kitchenOnly: true });
+}
+
+/** Quantos pedidos foram lançados hoje (ignora os que tiveram todos os itens cancelados). */
+export async function countTodayOrders() {
+    const result = await database.query(`
+        SELECT COUNT(*)::int AS total
+        FROM pedidos p
+        WHERE p.criado_em >= CURRENT_DATE
+          AND EXISTS (
+              SELECT 1 FROM pedido_itens pi
+              WHERE pi.pedido_id = p.id AND pi.status_preparo <> 'cancelado'
+          )
+    `);
+    return { total_pedidos: result.rows[0].total };
 }
 
 export function listMesaItems(mesaId) {
@@ -166,6 +181,13 @@ export async function createOrder({ role, nicknameHeader, body, idempotencyKey: 
             [mesaId, nickname]
         )).rows[0];
 
+        // Desconta o estoque (produtos com controle) antes de gravar os itens; sem saldo, recusa tudo.
+        const stockChanges = new Map();
+        for (const item of items) {
+            stockChanges.set(item.comidaId, (stockChanges.get(item.comidaId) || 0) - item.quantidade);
+        }
+        await applyOrderStockChanges(client, stockChanges, `pedido #${pedido.id} (${nickname})`);
+
         const createdItems = [];
         for (const item of items) {
             const food = (await client.query(`
@@ -212,6 +234,14 @@ export async function createOrder({ role, nicknameHeader, body, idempotencyKey: 
             await client.query(`
                 INSERT INTO pedidos_notificacoes (tipo, pedido_id, mesa_numero, garcom_nickname)
                 VALUES ('pedido_recebido', $1, $2, $3)
+                ON CONFLICT (tipo, pedido_id) DO NOTHING
+            `, [pedido.id, mesa.numero, nickname]);
+        }
+        // Pedido lançado pelo gerenciador: avisa (e apita para) todos os garçons.
+        if (role === "admin") {
+            await client.query(`
+                INSERT INTO pedidos_notificacoes (tipo, pedido_id, mesa_numero, garcom_nickname)
+                VALUES ('pedido_gerenciador', $1, $2, $3)
                 ON CONFLICT (tipo, pedido_id) DO NOTHING
             `, [pedido.id, mesa.numero, nickname]);
         }
@@ -303,6 +333,16 @@ export async function updateOrderItem({ itemId, role, nicknameHeader, body }) {
             updates.push(`status_preparo = $${values.length}`);
             if (nextStatus === "cancelado") updates.push("cancelado_em = CURRENT_TIMESTAMP");
         }
+        if (item.comida_id && (quantity !== null || nextStatus === "cancelado")) {
+            let delta = 0;
+            if (quantity !== null) delta -= quantity - Number(item.quantidade);
+            if (nextStatus === "cancelado") {
+                const finalQuantity = quantity ?? Number(item.quantidade);
+                delta += finalQuantity - Number(item.quantidade_cancelada) - await paidQuantity(client, itemId);
+            }
+            await applyOrderStockChanges(client, new Map([[Number(item.comida_id), delta]]),
+                `${nextStatus === "cancelado" ? "cancelamento" : "ajuste"} do pedido #${item.pedido_id}`);
+        }
         values.push(itemId);
         const updated = await client.query(
             `UPDATE pedido_itens SET ${updates.join(", ")} WHERE id = $${values.length} RETURNING *`,
@@ -352,6 +392,10 @@ export async function cancelOrderItem({ itemId, role, quantidade }) {
                 cancelado_em = CASE WHEN $3 THEN CURRENT_TIMESTAMP ELSE cancelado_em END
             WHERE id = $1 RETURNING *
         `, [itemId, cancelQuantity, cancelsAllRemaining]);
+        if (item.comida_id) {
+            await applyOrderStockChanges(client, new Map([[Number(item.comida_id), cancelQuantity]]),
+                `cancelamento do pedido #${item.pedido_id}`);
+        }
         if (cancelsAllRemaining) await finalizeOrderIfNoOpenItems(client, item.pedido_id);
         const mesaStatus = await setMesaStatusFromOpenOrders(client, mesaId);
         return {
