@@ -89,19 +89,39 @@ function renderTables() {
     container.innerHTML = '<div class="empty">Nenhuma mesa cadastrada.</div>';
     return;
   }
-  container.innerHTML = state.mesas.map((mesa) => {
+  const areas = { salao: 'Salão', varanda: 'Varanda', areia: 'Pé na areia' };
+  const renderTable = (mesa) => {
     const visualState = mesa.estado_visual || (mesa.status === 'ocupada' ? 'ocupada' : 'livre');
     const stateLabel = {
       livre: 'Livre',
       ocupada: 'Ocupada',
-      inativa: `Sem pedidos há ${Number(mesa.minutos_sem_pedido)} min`,
-      fechamento_pendente: 'Conta impressa / parcial'
+      inativa: 'Parada 30+ min',
+      fechamento_pendente: mesa.conta_impressa ? 'Conta impressa' : 'Pagamento parcial'
     }[visualState] || 'Livre';
+    const minutes = mesa.minutos_sem_pedido;
+    const detail = visualState === 'livre'
+      ? 'Toque para abrir'
+      : minutes === null || minutes === undefined ? 'Com pedidos' : `Último pedido há ${Number(minutes)} min`;
     return `
-    <button class="mesa ${visualState}" type="button" data-table-id="${Number(mesa.id)}">
-      <strong>Mesa ${escapeHtml(mesa.numero)}</strong>
-      <span>${escapeHtml(stateLabel)}</span>
+    <button class="mesa mesa-estado-${visualState}" type="button" data-table-id="${Number(mesa.id)}"
+      aria-label="Mesa ${escapeHtml(mesa.numero)}, ${escapeHtml(stateLabel)}">
+      <span class="mesa-topo">
+        <span class="mesa-num"><small>Mesa</small>${escapeHtml(mesa.numero)}</span>
+        <span class="mesa-selo">${escapeHtml(stateLabel)}</span>
+      </span>
+      <span class="mesa-detalhe">${escapeHtml(detail)}</span>
     </button>
+  `;
+  };
+  container.innerHTML = Object.keys(areas).map((area) => {
+    const tables = state.mesas.filter((mesa) => (areas[mesa.area] ? mesa.area : 'salao') === area);
+    if (!tables.length) return '';
+    const free = tables.filter((mesa) => mesa.estado_visual === 'livre').length;
+    return `
+    <section class="mesas-area">
+      <h3 class="mesas-area-titulo">${areas[area]} <small>${free} de ${tables.length} livres</small></h3>
+      <div class="mesas-area-grid">${tables.map(renderTable).join('')}</div>
+    </section>
   `;
   }).join('');
 }

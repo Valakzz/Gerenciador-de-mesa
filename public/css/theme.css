@@ -31,6 +31,19 @@
   --t-shadow: 0 1px 3px rgb(15 23 42 / 6%), 0 6px 16px -4px rgb(15 23 42 / 8%);
   --t-shadow-lg: 0 12px 32px -8px rgb(15 23 42 / 18%);
   --t-font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
+  --t-font-num: "Space Grotesk", var(--t-font);
+
+  /* Estados da mesa: as mesmas cores no gerenciador (grade e mapa) e no garçom.
+     livre = verde, ocupada = azul, inativa (30+ min sem pedido) = âmbar,
+     fechamento_pendente (conta impressa ou parcial) = vermelho. */
+  --estado-livre: #059669;
+  --estado-livre-soft: #ecfdf5;
+  --estado-ocupada: #2563eb;
+  --estado-ocupada-soft: #eff6ff;
+  --estado-inativa: #d97706;
+  --estado-inativa-soft: #fffbeb;
+  --estado-conta: #dc2626;
+  --estado-conta-soft: #fef2f2;
 
   /* Variáveis usadas pelos CSS de cada tela, remapeadas para a paleta única */
   --ink: var(--t-ink);
