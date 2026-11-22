@@ -123,6 +123,34 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
   assert.ok(report.body.fechamentos.some((entry) =>
     Number(entry.id) === Number(close.body.historico.id) && entry.garcons.includes("Nina")
   ));
+  const closedId = Number(close.body.historico.id);
+  for (const query of ["periodo=tudo", "periodo=semana", "periodo=mes", "periodo=dias&dias=1", "periodo=dias&dias=3",
+    `periodo=intervalo&inicio=${report.body.data}&fim=${report.body.data}`]) {
+    const periodReport = await app.json(`/caixa/relatorio?${query}`, { role: "admin" });
+    assert.equal(periodReport.response.status, 200, `${query}: ${JSON.stringify(periodReport.body)}`);
+    assert.ok(periodReport.body.fechamentos.some((entry) => Number(entry.id) === closedId), query);
+    assert.equal(periodReport.body.quantidade_fechamentos, periodReport.body.fechamentos.length);
+  }
+  const allTime = await app.json("/caixa/relatorio?periodo=tudo", { role: "admin" });
+  assert.equal(allTime.body.inicio, null);
+  assert.equal(allTime.body.fim, null);
+  const pastRange = await app.json("/caixa/relatorio?periodo=intervalo&inicio=2000-01-01&fim=2000-01-31",
+    { role: "admin" });
+  assert.equal(pastRange.response.status, 200);
+  assert.equal(pastRange.body.fechamentos.length, 0);
+  assert.equal(pastRange.body.total_geral, 0);
+  const reversedRange = await app.json("/caixa/relatorio?periodo=intervalo&inicio=2000-02-01&fim=2000-01-01",
+    { role: "admin" });
+  assert.equal(reversedRange.response.status, 400);
+  const threeDays = await app.json("/caixa/relatorio?periodo=dias&dias=3", { role: "admin" });
+  assert.equal(threeDays.body.fim, report.body.data);
+  assert.equal((new Date(threeDays.body.fim) - new Date(threeDays.body.inicio)) / 86400000, 2);
+  for (const dias of ["0", "abc", "400"]) {
+    const invalidDays = await app.json(`/caixa/relatorio?periodo=dias&dias=${dias}`, { role: "admin" });
+    assert.equal(invalidDays.response.status, 400, dias);
+  }
+  const invalidPeriod = await app.json("/caixa/relatorio?periodo=ano", { role: "admin" });
+  assert.equal(invalidPeriod.response.status, 400);
   const replay = await app.json("/pedidos/fechar", {
     role: "admin",
     method: "POST",

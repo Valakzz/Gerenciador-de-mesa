@@ -75,22 +75,64 @@ export async function getAccountDetail(mesaId, { includeWaiter }) {
     };
 }
 
-async function resolveReportDate(rawDate) {
-    if (rawDate === undefined) {
-        return (await database.query("SELECT CURRENT_DATE::text AS today")).rows[0].today;
-    }
+function parseIsoDate(rawDate, label) {
     const parsed = typeof rawDate === "string" ? new Date(`${rawDate}T00:00:00.000Z`) : null;
     if (typeof rawDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(rawDate)
         || Number.isNaN(parsed?.getTime())
         || parsed.toISOString().slice(0, 10) !== rawDate) {
-        throw httpError("Informe uma data válida no formato AAAA-MM-DD", 400);
+        throw httpError(`Informe ${label} válida no formato AAAA-MM-DD`, 400);
     }
     return rawDate;
 }
 
-export async function getCashReport(rawDate, { includeWaiters }) {
-    const reportDate = await resolveReportDate(rawDate);
-    const dayFilter = "h.criado_em >= $1::date AND h.criado_em < $1::date + INTERVAL '1 day'";
+const REPORT_PERIODS = new Set(["dia", "dias", "semana", "mes", "tudo", "intervalo"]);
+const MAX_REPORT_DAYS = 366;
+
+/**
+ * Define o intervalo de datas (inclusivo) do relatório:
+ * - dia (padrão): um dia específico (`data`, ou hoje);
+ * - dias: últimos `dias` dias até hoje (incluindo hoje);
+ * - semana / mes: últimos 7 / 30 dias até hoje;
+ * - tudo: todos os fechamentos do banco;
+ * - intervalo: de `inicio` até `fim`.
+ * `inicio`/`fim` nulos significam "sem limite".
+ */
+async function resolveReportRange(query = {}) {
+    const period = query.periodo === undefined ? "dia" : String(query.periodo);
+    if (!REPORT_PERIODS.has(period)) {
+        throw httpError("Período inválido: use dia, dias, semana, mes, tudo ou intervalo", 400);
+    }
+    const today = (await database.query("SELECT CURRENT_DATE::text AS today")).rows[0].today;
+    if (period === "dia") {
+        const day = query.data === undefined || query.data === "" ? today : parseIsoDate(query.data, "uma data");
+        return { period, start: day, end: day };
+    }
+    if (period === "tudo") return { period, start: null, end: null };
+    if (period === "intervalo") {
+        const start = parseIsoDate(query.inicio, "a data inicial");
+        const end = parseIsoDate(query.fim, "a data final");
+        if (start > end) throw httpError("A data inicial não pode ser posterior à data final", 400);
+        return { period, start, end };
+    }
+    let days = period === "semana" ? 6 : 29;
+    if (period === "dias") {
+        const count = Number(query.dias);
+        if (!Number.isInteger(count) || count < 1 || count > MAX_REPORT_DAYS) {
+            throw httpError(`Informe de 1 a ${MAX_REPORT_DAYS} dias`, 400);
+        }
+        days = count - 1;
+    }
+    const start = (await database.query("SELECT (CURRENT_DATE - $1::int)::text AS start", [days])).rows[0].start;
+    return { period, start, end: today };
+}
+
+export async function getCashReport(query, { includeWaiters }) {
+    const { period, start, end } = await resolveReportRange(
+        typeof query === "string" ? { data: query } : query ?? {}
+    );
+    const dayFilter = "($1::date IS NULL OR h.criado_em >= $1::date) "
+        + "AND ($2::date IS NULL OR h.criado_em < $2::date + INTERVAL '1 day')";
+    const params = [start, end];
     const [historyResult, cashResult, paymentTotals] = await Promise.all([
         database.query(`
             SELECT h.id, h.numero_mesa_snapshot AS mesa_numero,
@@ -115,23 +157,27 @@ export async function getCashReport(rawDate, { includeWaiters }) {
             FROM historico_pedidos h
             WHERE ${dayFilter}
             ORDER BY h.criado_em DESC, h.id DESC
-        `, [reportDate]),
+        `, params),
         database.query(`
             SELECT COALESCE(SUM(valor), 0)::numeric(12, 2) AS total_dinheiro
             FROM pagamentos_declarados pd
             JOIN historico_pedidos h ON h.id = pd.historico_id
             WHERE pd.forma_pagamento = 'dinheiro' AND ${dayFilter}
-        `, [reportDate]),
+        `, params),
         database.query(`
             SELECT pd.forma_pagamento, COALESCE(SUM(pd.valor), 0)::numeric(12, 2) AS total
             FROM pagamentos_declarados pd
             JOIN historico_pedidos h ON h.id = pd.historico_id
             WHERE ${dayFilter}
             GROUP BY pd.forma_pagamento ORDER BY pd.forma_pagamento
-        `, [reportDate])
+        `, params)
     ]);
     return {
-        data: reportDate,
+        periodo: period,
+        data: period === "dia" ? start : null,
+        inicio: start,
+        fim: end,
+        quantidade_fechamentos: historyResult.rows.length,
         total_dinheiro: Number(cashResult.rows[0].total_dinheiro),
         total_geral: historyResult.rows.reduce((sum, row) => sum + Number(row.total), 0),
         totais_por_forma: paymentTotals.rows.map((row) => ({

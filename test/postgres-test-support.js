@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import os from "node:os";
+import path from "node:path";
 import { runMigrations } from "../src/db/migrate.js";
 
 export function assertIsolatedTestDatabaseUrl() {
@@ -19,6 +21,8 @@ export async function createTestApp() {
   process.env.CAIXA_TOKEN = "legacy-caixa-token";
   process.env.ADMIN_TOKEN = "integration-admin-token";
   process.env.GERENCIA_TOKEN = "legacy-gerencia-token";
+  // Fotos enviadas nos testes vão para uma pasta temporária, nunca para uploads/ do projeto.
+  process.env.UPLOADS_DIR ||= path.join(os.tmpdir(), `gm-test-uploads-${process.pid}`);
 
   const [{ database }, { server }] = await Promise.all([
     import("../src/config/database.js"),

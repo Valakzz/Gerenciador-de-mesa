@@ -6,6 +6,7 @@ import { logger } from "./lib/logger.js";
 import apiRoutes from "./routes/apiRoutes.js";
 import webRoutes from "./routes/webRoutes.js";
 import { health } from "./controllers/healthController.js";
+import { UPLOADS_DIRECTORY, UPLOADS_URL_PREFIX } from "./lib/uploads.js";
 
 const app = express();
 const publicDirectory = fileURLToPath(new URL("../public/", import.meta.url));
@@ -46,6 +47,16 @@ app.use((_request, response, next) => {
 
 app.get("/health", health);
 app.use(express.static(publicDirectory));
+// Fotos dos produtos: nomes únicos, então podem ficar em cache por bastante tempo.
+app.use(UPLOADS_URL_PREFIX, express.static(UPLOADS_DIRECTORY, {
+    fallthrough: false,
+    index: false,
+    dotfiles: "deny",
+    setHeaders: (response) => {
+        response.setHeader("Cache-Control", "public, max-age=604800, immutable");
+        response.setHeader("X-Content-Type-Options", "nosniff");
+    }
+}));
 app.use(webRoutes);
 app.use("/api", apiRoutes);
 

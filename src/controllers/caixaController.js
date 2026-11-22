@@ -12,7 +12,7 @@ export const detalharConta = handle("Não foi possível carregar a conta", async
 });
 
 export const relatorioCaixa = handle("Não foi possível carregar o relatório do caixa", async (request, response) => {
-    response.json(await caixa.getCashReport(request.query.data, { includeWaiters: request.auth?.role === "admin" }));
+    response.json(await caixa.getCashReport(request.query, { includeWaiters: request.auth?.role === "admin" }));
 });
 
 export const fecharConta = handle("Não foi possível fechar a conta", async (request, response) => {

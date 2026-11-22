@@ -35,3 +35,11 @@ export const listarMovimentacoesEstoque = handle("Não foi possível carregar o 
 export const inativarItemEstoque = handle("Não foi possível inativar o item de estoque", async (request, response) => {
     response.json(await estoque.deactivateStockItem(itemId(request)));
 });
+
+export const enviarFotoProduto = handle("Não foi possível salvar a foto", async (request, response) => {
+    response.json(await estoque.setProductPhoto(itemId(request), request.body));
+});
+
+export const removerFotoProduto = handle("Não foi possível remover a foto", async (request, response) => {
+    response.json(await estoque.removeProductPhoto(itemId(request)));
+});

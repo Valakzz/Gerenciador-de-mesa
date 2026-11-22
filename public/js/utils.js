@@ -22,10 +22,38 @@
     return Number.isNaN(date.getTime()) ? fallback : timeFormatter.format(date);
   }
 
+  /**
+   * Notificação discreta no canto inferior direito (some sozinha).
+   * `type`: 'success' (padrão) ou 'error'.
+   */
+  function showToast(text, type = 'success', durationMs = 4000) {
+    let host = document.getElementById('appToasts');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'appToasts';
+      host.className = 'app-toasts';
+      host.setAttribute('aria-live', 'polite');
+      document.body.appendChild(host);
+    }
+    const toast = document.createElement('div');
+    toast.className = `app-toast ${type === 'error' ? 'error' : 'success'}`;
+    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    toast.textContent = text;
+    host.appendChild(toast);
+    const remove = () => {
+      toast.classList.add('leaving');
+      setTimeout(() => toast.remove(), 250);
+    };
+    toast.addEventListener('click', remove);
+    setTimeout(remove, type === 'error' ? Math.max(durationMs, 7000) : durationMs);
+    return toast;
+  }
+
   window.AppUtils = Object.freeze({
     API_BASE_URL: `${window.location.origin}/api`,
     escapeHtml,
     formatMoney,
-    formatTime
+    formatTime,
+    showToast
   });
 })();

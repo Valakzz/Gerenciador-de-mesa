@@ -13,6 +13,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -40,10 +44,11 @@ button:disabled {
   cursor: wait;
 }
 
+/* Usa toda a largura da tela: sem faixas vazias nas laterais. */
 .shell {
-  max-width: 980px;
+  max-width: none;
   margin: 0 auto;
-  padding: 12px 12px calc(24px + env(safe-area-inset-bottom));
+  padding: 12px clamp(12px, 1.6vw, 32px) calc(24px + env(safe-area-inset-bottom));
 }
 
 header {
@@ -54,15 +59,15 @@ header {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  margin: -12px -12px 14px;
-  padding: 12px;
+  margin: -12px calc(-1 * clamp(12px, 1.6vw, 32px)) 18px;
+  padding: 14px clamp(12px, 1.6vw, 32px);
   background: var(--ink);
   color: white;
 }
 
 h1 {
   margin: 0;
-  font-size: 1.2rem;
+  font-size: 1.5rem;
 }
 
 header small {
@@ -90,7 +95,19 @@ header small {
 
 .header-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+
+.header-actions a.secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-weight: 700;
+  text-decoration: none;
 }
 
 .report-panel {
@@ -100,17 +117,25 @@ header small {
 .report-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-end;
+  gap: 10px;
   margin: 12px 0;
 }
 
-.report-controls label {
+.report-controls .report-field {
+  display: grid;
+  gap: 5px;
   margin: 0;
 }
 
-.report-controls input {
+.report-controls .report-field[hidden] {
+  display: none;
+}
+
+.report-controls input,
+.report-controls select {
   width: auto;
+  min-width: 170px;
 }
 
 .report-date-label {
@@ -168,9 +193,18 @@ header small {
   white-space: nowrap;
 }
 
+#closedAccounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 12px;
+}
+
+#closedAccounts > .empty {
+  grid-column: 1 / -1;
+}
+
 .closed-account {
-  padding: 13px 0;
-  border-top: 1px solid var(--line);
+  padding: 14px 16px;
 }
 
 .closed-account-heading {
@@ -223,10 +257,92 @@ header small {
 
 .line-item {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  gap: 8px;
-  padding: 12px 0;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--line);
+}
+
+.line-item .item-selection {
+  align-self: start;
+  margin-top: 4px;
+}
+
+.line-item-subtotal {
+  min-width: 92px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.line-item .quantity-selection input {
+  width: 64px;
+  min-width: 64px;
+  min-height: 38px;
+}
+
+/* ===== Conta selecionada: itens à esquerda, pagamento à direita ===== */
+.detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.detail-header h2 {
+  margin: 0;
+}
+
+.detail-header button {
+  min-height: 40px;
+}
+
+.detail-items,
+.detail-payment {
+  min-width: 0;
+}
+
+.detail-items {
+  display: flex;
+  flex-direction: column;
+}
+
+.detail-items-list {
+  min-height: 0;
+}
+
+.payment-row {
+  position: relative;
+  align-items: start;
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.payment-remove {
+  align-self: start;
+  margin-top: 31px;
+  width: 36px;
+  min-height: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: #fef3f2;
+  color: var(--danger);
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.payment-remove:not(:disabled):hover {
+  background: #fee4e2;
+}
+
+.payment-remove[hidden] {
+  display: none;
+}
+
+#addPayment {
+  margin: 10px 0;
 }
 
 .line-item .item-selection,
@@ -350,118 +466,6 @@ input.item-selection,
   margin-top: 12px;
 }
 
-.inventory-shell {
-  max-width: 1180px;
-}
-
-.inventory-layout {
-  display: grid;
-  grid-template-columns: minmax(260px, 0.75fr) minmax(0, 1.5fr);
-  align-items: start;
-  gap: 14px;
-}
-
-.inventory-form,
-.inventory-edit-form,
-.inventory-movement-form {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.inventory-form label,
-.inventory-edit-form label,
-.inventory-movement-form label {
-  min-width: 0;
-}
-
-.inventory-form button,
-.inventory-edit-form button,
-.inventory-movement-form button {
-  align-self: end;
-}
-
-.inventory-heading,
-.inventory-item-heading,
-.inventory-balance {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-}
-
-.inventory-heading {
-  margin-bottom: 12px;
-}
-
-.inventory-heading h2,
-.inventory-item h3 {
-  margin: 0;
-}
-
-.inventory-heading label {
-  width: min(100%, 260px);
-}
-
-.inventory-item {
-  margin: 12px 0;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-
-.inventory-item.low-stock {
-  border-color: #fdb022;
-  background: #fffaeb;
-}
-
-.inventory-low-label {
-  color: #b54708;
-}
-
-.inventory-balance {
-  justify-content: flex-start;
-  margin: 8px 0;
-}
-
-.inventory-balance > strong {
-  font-size: 1.1rem;
-}
-
-.inventory-edit-form,
-.inventory-movement-form {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-
-.inventory-description {
-  grid-column: 1 / -1;
-}
-
-.inventory-movement-form {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-}
-
-.inventory-history {
-  margin-top: 12px;
-}
-
-.inventory-history-row {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.inventory-inactivate {
-  min-height: 38px;
-  margin-top: 10px;
-  padding: 7px 10px;
-}
-
 .danger {
   background: #fef3f2;
   color: var(--danger);
@@ -469,7 +473,7 @@ input.item-selection,
 
 @media (min-width: 760px) {
   .layout {
-    grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.5fr);
+    grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.6fr);
     align-items: start;
   }
 
@@ -501,30 +505,6 @@ input.item-selection,
 
   .layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .inventory-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .inventory-form,
-  .inventory-edit-form,
-  .inventory-movement-form {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .inventory-description {
-    grid-column: auto;
-  }
-
-  .inventory-heading,
-  .inventory-item-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .inventory-heading label {
-    width: 100%;
   }
 
   .panel {
@@ -578,6 +558,85 @@ input.item-selection,
   }
 }
 
+/* Tela larga: contas abertas à esquerda; detalhe e relatório empilhados à direita. */
+/* Relatório e conta dividem a mesma coluna: um aparece no lugar do outro. */
+@media (min-width: 760px) {
+  .layout > .panel:first-child {
+    position: sticky;
+    top: 90px;
+    max-height: calc(100vh - 110px);
+    overflow-y: auto;
+  }
+
+  .report-panel {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .payment-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 36px;
+  }
+
+  .payment-row .cash-received-field[hidden] {
+    display: block !important;
+    visibility: hidden;
+  }
+}
+
+/* Tela larga: a conta cabe na altura da tela; só a lista de itens (e, se preciso,
+   a coluna de pagamento) rola — a página não precisa de scroll. */
+@media (min-width: 1200px) {
+  #detailPanel:has(.detail-columns) {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 132px);
+  }
+
+  .detail-columns {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1.15fr) minmax(360px, 1fr);
+    gap: 20px;
+    min-height: 0;
+  }
+
+  .detail-items {
+    min-height: 0;
+  }
+
+  .detail-items-list {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding-right: 6px;
+  }
+
+  .detail-payment {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 6px 0 20px;
+    border-left: 1px solid var(--line);
+  }
+
+  .close-submit {
+    position: sticky;
+    bottom: 0;
+    box-shadow: 0 -10px 16px -6px var(--paper);
+  }
+}
+
+@media (min-width: 760px) and (max-width: 1199px) {
+  .detail-items-list {
+    max-height: 45vh;
+    overflow-y: auto;
+  }
+}
+
+@media (min-width: 1600px) {
+  body {
+    font-size: 17px;
+  }
+}
+
 @media print {
   body {
     background: white;
@@ -606,5 +665,14 @@ input.item-selection,
   .report-panel h2,
   .report-date-label {
     display: block;
+  }
+
+  #closedAccounts {
+    display: block;
+  }
+
+  .closed-account {
+    break-inside: avoid;
+    box-shadow: none;
   }
 }

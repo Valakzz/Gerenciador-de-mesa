@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { publishChange } from "../lib/events.js";
 import { authenticate, allowRoles } from "../middleware/auth.js";
@@ -44,13 +44,21 @@ function notify(...scopes) {
     };
 }
 
+/** Cardápio público para os clientes (só leitura, sem token). */
+router.get("/publico/cardapio", menu.cardapioPublico);
+
 router.use(authenticate);
 
 router.get("/eventos", allowRoles(...ALL_ROLES), streamEventos);
+/** Perfil do token em uso (ex.: a cozinha mostra o "cancelar" só para o admin). */
+router.get("/sessao", allowRoles(...ALL_ROLES), (request, response) => {
+    response.json({ perfil: request.auth.role });
+});
 
 router.get("/food", allowRoles(...ALL_ROLES), menu.listarComidas);
 router.get("/food/:id", allowRoles(...ALL_ROLES), menu.detalharComida);
 router.get("/categorias", allowRoles(...ALL_ROLES), menu.listarCategorias);
+router.post("/categorias", allowRoles("admin"), notify("estoque", "cardapio"), menu.criarCategoria);
 
 router.get("/mesas", allowRoles(...ALL_ROLES), mesas.listarMesas);
 router.post("/mesas", allowRoles("admin"), notify("mesas"), mesas.criarMesa);
@@ -63,6 +71,7 @@ router.post("/pedidos", allowRoles("garcom", "admin"), notify(...ORDER_SCOPES), 
 router.post("/pedidos/fechar", allowRoles("admin"), notify(...ORDER_SCOPES), caixa.fecharConta);
 router.get("/pedidos/meus", allowRoles("garcom"), pedidos.listarMeusPedidos);
 router.get("/pedidos/ativos", allowRoles("cozinha", "admin"), pedidos.listarPedidosAtivos);
+router.get("/pedidos/resumo-dia", allowRoles("cozinha", "admin"), pedidos.resumoPedidosDoDia);
 router.get("/pedidos/notificacoes", allowRoles(...ALL_ROLES), pedidos.listarNotificacoesPedidos);
 router.get("/pedidos/:mesaId", allowRoles(...ALL_ROLES), pedidos.listarPedidosDaMesa);
 router.put("/pedidos/:id", allowRoles(...ALL_ROLES), notify(...ORDER_SCOPES), pedidos.atualizarItemPedido);
@@ -73,11 +82,15 @@ router.get("/caixa/contas/:mesaId", allowRoles("admin"), caixa.detalharConta);
 router.get("/caixa/relatorio", allowRoles("admin"), caixa.relatorioCaixa);
 
 router.get("/estoque", allowRoles("admin"), estoque.listarEstoque);
-router.post("/estoque", allowRoles("admin"), notify("estoque"), estoque.criarItemEstoque);
+router.post("/estoque", allowRoles("admin"), notify("estoque", "cardapio"), estoque.criarItemEstoque);
 router.get("/estoque/:id/movimentacoes", allowRoles("admin"), estoque.listarMovimentacoesEstoque);
 router.post("/estoque/:id/movimentacoes", allowRoles("admin"), notify("estoque"), estoque.movimentarEstoque);
-router.put("/estoque/:id", allowRoles("admin"), notify("estoque"), estoque.atualizarItemEstoque);
-router.post("/estoque/:id/inativar", allowRoles("admin"), notify("estoque"), estoque.inativarItemEstoque);
+router.put("/estoque/:id", allowRoles("admin"), notify("estoque", "cardapio"), estoque.atualizarItemEstoque);
+router.post("/estoque/:id/inativar", allowRoles("admin"), notify("estoque", "cardapio"), estoque.inativarItemEstoque);
+router.put("/estoque/:id/foto", allowRoles("admin"),
+    express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "5mb" }),
+    notify("estoque", "cardapio"), estoque.enviarFotoProduto);
+router.delete("/estoque/:id/foto", allowRoles("admin"), notify("estoque", "cardapio"), estoque.removerFotoProduto);
 
 router.use((_request, response) => {
     response.status(404).json({ error: "Rota da API não encontrada" });

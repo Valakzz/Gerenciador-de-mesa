@@ -89,6 +89,39 @@ test("manager reuses the administrator token for order creation without asking a
   assert.equal(browser.dialogs.length, 0);
 });
 
+test("a validated admin token is reused on the kitchen and other admin screens, but never on the waiter screen", async () => {
+  const manager = createBrowser("/gerenciador", {
+    logins: [{ token: "admin-token" }],
+    fetch: async () => ({ status: 200, ok: true })
+  });
+  await manager.window.apiFetch("/api/mesas");
+  assert.equal(manager.storage.get("restaurantAccessToken:v2:admin"), "admin-token");
+  const shared = Object.fromEntries(manager.storage);
+
+  for (const pathname of ["/cozinha", "/caixa"]) {
+    const seen = [];
+    const browser = createBrowser(pathname, {
+      storedValues: shared,
+      fetch: async (_url, options) => {
+        seen.push(options.headers.get("Authorization"));
+        return { status: 200, ok: true };
+      }
+    });
+    await browser.window.apiFetch("/api/pedidos/ativos");
+    assert.deepEqual(seen, ["Bearer admin-token"], pathname);
+    assert.equal(browser.dialogs.length, 0, pathname);
+  }
+
+  const waiter = createBrowser("/garcom", {
+    storedValues: shared,
+    logins: [{ token: "waiter-token", nickname: "Bia" }],
+    fetch: async () => ({ status: 200, ok: true })
+  });
+  await waiter.window.apiFetch("/api/mesas");
+  assert.equal(waiter.dialogs.length, 1);
+  assert.equal(waiter.storage.get("restaurantAccessToken:v2:/garcom"), "waiter-token");
+});
+
 test("concurrent requests share a single login screen", async () => {
   const browser = createBrowser("/cozinha", {
     logins: [{ token: "kitchen-token" }],

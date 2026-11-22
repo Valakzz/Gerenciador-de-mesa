@@ -14,3 +14,12 @@ export const detalharComida = handle("Não foi possível carregar o produto", as
 export const listarCategorias = handle("Não foi possível carregar as categorias", async (_request, response) => {
     response.json(await menu.listCategories());
 });
+
+export const criarCategoria = handle("Não foi possível criar a categoria", async (request, response) => {
+    response.status(201).json(await menu.createCategory(request.body));
+});
+
+export const cardapioPublico = handle("Não foi possível carregar o cardápio", async (_request, response) => {
+    response.set("Cache-Control", "no-store");
+    response.json(await menu.getPublicMenu());
+});

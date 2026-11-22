@@ -80,26 +80,63 @@ async function loadAccounts(refreshSelectedDetail = true) {
   }
 }
 
+function formatReportDate(isoDate) {
+  return new Date(`${isoDate}T00:00:00`).toLocaleDateString('pt-BR');
+}
+
+function reportQuery() {
+  const period = byId('reportPeriod').value;
+  const params = new URLSearchParams({ periodo: period });
+  if (period === 'dia' && byId('reportDate').value) params.set('data', byId('reportDate').value);
+  if (period === 'dias') params.set('dias', byId('reportDays').value || '3');
+  if (period === 'intervalo') {
+    params.set('inicio', byId('reportStart').value);
+    params.set('fim', byId('reportEnd').value);
+  }
+  return params.toString();
+}
+
+function reportTitle(report) {
+  const count = Number(report.quantidade_fechamentos ?? report.fechamentos.length);
+  const suffix = ` · ${count} ${count === 1 ? 'conta finalizada' : 'contas finalizadas'}`;
+  if (report.periodo === 'tudo') return `Todos os fechamentos desde o início${suffix}`;
+  if (report.periodo === 'dia' || !report.periodo) return `Fechamentos de ${formatReportDate(report.data)}${suffix}`;
+  const names = { dias: 'Últimos dias', semana: 'Última semana', mes: 'Último mês', intervalo: 'Fechamentos' };
+  return `${names[report.periodo] || 'Fechamentos'}: ${formatReportDate(report.inicio)} a ${formatReportDate(report.fim)}${suffix}`;
+}
+
+function syncReportFields() {
+  const period = byId('reportPeriod').value;
+  document.querySelectorAll('[data-report-field]').forEach((field) => {
+    field.hidden = field.dataset.reportField !== period;
+  });
+}
+
 async function loadCashReport() {
   try {
+    const period = byId('reportPeriod').value;
+    if (period === 'intervalo' && (!byId('reportStart').value || !byId('reportEnd').value)) {
+      byId('reportUpdated').textContent = 'Escolha as datas inicial e final';
+      return;
+    }
     const selectedDate = byId('reportDate').value;
-    const dateQuery = selectedDate ? `?data=${encodeURIComponent(selectedDate)}` : '';
-    const response = await api(`${API_BASE_URL}/caixa/relatorio${dateQuery}`);
+    const response = await api(`${API_BASE_URL}/caixa/relatorio?${reportQuery()}`);
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       throw new Error(data.error || `Falha ao consultar relatório (${response.status})`);
     }
     const report = await response.json();
-    if (!selectedDate) byId('reportDate').value = report.data;
+    if (period === 'dia' && !selectedDate && report.data) byId('reportDate').value = report.data;
     byId('cashReceived').textContent = money(report.total_dinheiro);
     byId('reportGeneralTotal').textContent = money(report.total_geral);
-    byId('reportDateLabel').textContent = `Fechamentos de ${new Date(`${report.data}T00:00:00`).toLocaleDateString('pt-BR')}`;
+    byId('reportGeneralLabel').textContent = period === 'dia' ? 'Total geral do dia' : 'Total geral do período';
+    byId('reportDateLabel').textContent = reportTitle(report);
     byId('paymentTotals').innerHTML = (report.totais_por_forma || []).map((entry) => `
       <div class="payment-total">${escapeHtml(PAYMENT_LABELS[entry.forma_pagamento] || entry.forma_pagamento)}: ${money(entry.total)}</div>
-    `).join('') || '<div class="muted">Sem pagamentos na data selecionada.</div>';
+    `).join('') || '<div class="muted">Sem pagamentos no período selecionado.</div>';
     const host = byId('closedAccounts');
     if (!report.fechamentos.length) {
-      host.innerHTML = '<div class="empty">Não há fechamentos na data selecionada.</div>';
+      host.innerHTML = '<div class="empty">Não há fechamentos no período selecionado.</div>';
     } else {
       host.innerHTML = report.fechamentos.map((account) => {
         const payments = (account.pagamentos || []).map((payment) =>
@@ -125,6 +162,161 @@ async function loadCashReport() {
   } catch (error) {
     byId('closedAccounts').innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
     byId('reportUpdated').textContent = 'Falha ao atualizar';
+  }
+}
+
+// ---------- Impressão dos relatórios (formato cupom) ----------
+
+function reportPeriodText(report) {
+  if (report.periodo === 'tudo') return 'Desde o início';
+  if (report.periodo === 'dia' || report.inicio === report.fim) return formatReportDate(report.inicio || report.data);
+  return `${formatReportDate(report.inicio)} a ${formatReportDate(report.fim)}`;
+}
+
+/** Totais por forma no formato do resumo: Dinheiro, Cartão (débito + crédito) e Pix. */
+function paymentSummaryLines(report, { detailCards = false } = {}) {
+  const totals = Object.fromEntries((report.totais_por_forma || []).map((entry) => [entry.forma_pagamento, Number(entry.total)]));
+  const debit = totals.cartao_debito || 0;
+  const credit = totals.cartao_credito || 0;
+  const lines = [
+    { rotulo: 'Dinheiro', valor: money(totals.dinheiro || 0) },
+    { rotulo: 'Cartão', valor: money(debit + credit) }
+  ];
+  if (detailCards && (debit || credit)) {
+    lines.push({ rotulo: '  · débito', valor: money(debit) }, { rotulo: '  · crédito', valor: money(credit) });
+  }
+  lines.push({ rotulo: 'Pix', valor: money(totals.pix || 0) });
+  return lines;
+}
+
+function contasCountText(count) {
+  return `${count} ${count === 1 ? 'conta' : 'contas'}`;
+}
+
+function distinctTables(report) {
+  return new Set(report.fechamentos.map((account) => String(account.mesa_numero))).size;
+}
+
+/** Valor de cada mesa no período (somando, se a mesma mesa fechou mais de uma conta). */
+function perTableLines(report) {
+  const byTable = new Map();
+  for (const account of report.fechamentos) {
+    const key = String(account.mesa_numero);
+    const entry = byTable.get(key) || { total: 0, contas: 0 };
+    entry.total += Number(account.total);
+    entry.contas += 1;
+    byTable.set(key, entry);
+  }
+  return [...byTable.entries()]
+    .sort(([a], [b]) => Number(a) - Number(b) || a.localeCompare(b))
+    .map(([mesa, entry]) => ({
+      rotulo: `Mesa ${mesa}${entry.contas > 1 ? ` (${entry.contas} contas)` : ''}`,
+      valor: money(entry.total)
+    }));
+}
+
+function printReportWindow() {
+  const janela = window.ReceiptPrinter.openWindow();
+  if (!janela) {
+    message('O navegador bloqueou a janela de impressão. Permita pop-ups para esta página.', 'error');
+    return null;
+  }
+  janela.document.write('<p style="font-family:sans-serif">Gerando relatório...</p>');
+  return janela;
+}
+
+async function fetchReport(query) {
+  const response = await api(`${API_BASE_URL}/caixa/relatorio?${query}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Falha ao consultar relatório (${response.status})`);
+  return data;
+}
+
+/** Relatório do período escolhido na tela. */
+async function printPeriodReport() {
+  const janela = printReportWindow();
+  if (!janela) return;
+  try {
+    const report = await fetchReport(reportQuery());
+    const multiDay = report.periodo !== 'dia';
+    const secoes = [
+      {
+        titulo: 'Recebido por forma de pagamento',
+        linhas: [
+          ...paymentSummaryLines(report, { detailCards: true }),
+          { rotulo: 'Mesas atendidas', valor: String(distinctTables(report)) },
+          { rotulo: 'Contas fechadas', valor: String(report.quantidade_fechamentos) },
+          { rotulo: 'TOTAL', valor: money(report.total_geral), destaque: true }
+        ]
+      }
+    ];
+    if (multiDay) {
+      const byDay = new Map();
+      for (const account of report.fechamentos) {
+        const day = new Date(account.criado_em).toLocaleDateString('pt-BR');
+        const entry = byDay.get(day) || { total: 0, contas: 0 };
+        entry.total += Number(account.total);
+        entry.contas += 1;
+        byDay.set(day, entry);
+      }
+      secoes.push({
+        titulo: 'Por dia',
+        linhas: [...byDay.entries()].reverse().map(([day, entry]) => ({
+          rotulo: `${day} · ${contasCountText(entry.contas)}`,
+          valor: money(entry.total)
+        }))
+      });
+    }
+    secoes.push({
+      titulo: 'Contas fechadas',
+      linhas: [...report.fechamentos].reverse().map((account) => {
+        const date = new Date(account.criado_em);
+        const when = multiDay
+          ? date.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+          : date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        return { rotulo: `${when} · Mesa ${account.mesa_numero}`, valor: money(account.total) };
+      })
+    });
+    window.ReceiptPrinter.writeReport(janela, {
+      titulo: 'Relatório de caixa',
+      periodo: reportPeriodText(report),
+      secoes
+    });
+  } catch (error) {
+    janela.close();
+    message(error.message, 'error');
+  }
+}
+
+/** Resumo simples de um dia: dinheiro, cartão, pix, nº de mesas e valor de cada mesa. */
+async function printDaySummary() {
+  const janela = printReportWindow();
+  if (!janela) return;
+  try {
+    const params = new URLSearchParams({ periodo: 'dia' });
+    const selectedDay = byId('reportPeriod').value === 'dia' ? byId('reportDate').value : '';
+    if (selectedDay) params.set('data', selectedDay);
+    const report = await fetchReport(params.toString());
+    window.ReceiptPrinter.writeReport(janela, {
+      titulo: 'Resumo do dia',
+      periodo: formatReportDate(report.data),
+      secoes: [
+        {
+          linhas: [
+            ...paymentSummaryLines(report),
+            { rotulo: 'Mesas', valor: String(distinctTables(report)) },
+            ...(distinctTables(report) !== report.quantidade_fechamentos
+              ? [{ rotulo: 'Contas fechadas', valor: String(report.quantidade_fechamentos) }]
+              : []),
+            { rotulo: 'TOTAL', valor: money(report.total_geral), destaque: true }
+          ]
+        },
+        { titulo: 'Valor por mesa', linhas: perTableLines(report) }
+      ]
+    });
+  } catch (error) {
+    janela.close();
+    message(error.message, 'error');
   }
 }
 
@@ -220,52 +412,44 @@ function renderDetail() {
   const selectedCount = state.selectedItemIds?.size || 0;
   const allSelected = selectedCount === items.length;
   byId('detailPanel').innerHTML = `
-    <h2>Conta · Mesa ${escapeHtml(detail.mesa.numero)}</h2>
-    <div>${items.map((item) => `
-      <div class="line-item">
-        <input class="item-selection" type="checkbox" data-item-id="${Number(item.pedido_item_id)}" ${state.selectedItemIds?.has(Number(item.pedido_item_id)) ? 'checked' : ''} ${locked ? 'disabled' : ''} aria-label="Selecionar ${escapeHtml(item.produto)}">
-        <div><strong>${escapeHtml(item.quantidade)} × ${escapeHtml(item.produto)}</strong>
-          <div class="muted">Unitário: ${money(item.preco_unitario)}${item.observacao ? ` · ${escapeHtml(item.observacao)}` : ''}</div>
-          ${Number(item.quantidade_paga) ? `<div class="muted">${Number(item.quantidade_paga)} unidade(s) já paga(s)</div>` : ''}
-          <div class="muted">Andamento: ${escapeHtml(STATUS_LABELS[item.status] || item.status)}</div>
-          ${item.garcom_nickname ? `<div class="muted">Garçom: ${escapeHtml(item.garcom_nickname)}</div>` : ''}
-        </div>
-        <strong>${money(item.subtotal)}</strong>
-        <label class="quantity-selection">Unidades
-          <input data-item-quantity="${Number(item.pedido_item_id)}" type="number" min="0" max="${Number(item.quantidade)}" step="1" value="${Number(state.selectedItemQuantities.get(Number(item.pedido_item_id)) || 0)}" ${locked ? 'disabled' : ''} aria-label="Unidades de ${escapeHtml(item.produto)} para fechar">
-        </label>
-      </div>
-    `).join('')}</div>
-    <label class="select-all-items"><input id="selectAllItems" type="checkbox" ${allSelected ? 'checked' : ''} ${locked ? 'disabled' : ''}> Selecionar todos</label>
-    <div id="selectionNotice" class="notice error" hidden></div>
-    <div class="total"><span>Total dos itens selecionados</span><span id="selectedTotal">${money(selectedItemsTotal())}</span></div>
-    <div id="cashierAccountSplit"></div>
-    <form id="closeForm">
-      <label>Pagamentos declarados</label>
-      <div id="paymentRows">${paymentRows.map((payment, index) => `
-        <div class="form-row payment-row">
-          <div><label for="paymentMethod-${index}">Forma de pagamento</label>
-            <select id="paymentMethod-${index}" data-payment-method required ${locked ? 'disabled' : ''}>
-              ${Object.entries(PAYMENT_LABELS).map(([value, label]) => `<option value="${value}" ${payment.forma_pagamento === value ? 'selected' : ''}>${label}</option>`).join('')}
-            </select>
+    <div class="detail-header">
+      <h2>Conta · Mesa ${escapeHtml(detail.mesa.numero)}</h2>
+      <button id="printAccount" class="secondary" type="button" ${state.closing ? 'disabled' : ''}>🖨️ Imprimir conta</button>
+    </div>
+    <div class="detail-columns">
+      <section class="detail-items" aria-label="Itens da conta">
+        <label class="select-all-items"><input id="selectAllItems" type="checkbox" ${allSelected ? 'checked' : ''} ${locked ? 'disabled' : ''}> Selecionar todos <span class="muted">(${items.length} ${items.length === 1 ? 'item' : 'itens'})</span></label>
+        <div class="detail-items-list">${items.map((item) => `
+          <div class="line-item">
+            <input class="item-selection" type="checkbox" data-item-id="${Number(item.pedido_item_id)}" ${state.selectedItemIds?.has(Number(item.pedido_item_id)) ? 'checked' : ''} ${locked ? 'disabled' : ''} aria-label="Selecionar ${escapeHtml(item.produto)}">
+            <div class="line-item-info"><strong>${escapeHtml(item.quantidade)} × ${escapeHtml(item.produto)}</strong>
+              <div class="muted">${money(item.preco_unitario)} cada · ${escapeHtml(STATUS_LABELS[item.status] || item.status)}${item.garcom_nickname ? ` · ${escapeHtml(item.garcom_nickname)}` : ''}${Number(item.quantidade_paga) ? ` · ${Number(item.quantidade_paga)} já paga(s)` : ''}</div>
+              ${item.observacao ? `<div class="muted">Obs.: ${escapeHtml(item.observacao)}</div>` : ''}
+            </div>
+            <label class="quantity-selection" title="Unidades para fechar">
+              <input data-item-quantity="${Number(item.pedido_item_id)}" type="number" min="0" max="${Number(item.quantidade)}" step="1" value="${Number(state.selectedItemQuantities.get(Number(item.pedido_item_id)) || 0)}" ${locked ? 'disabled' : ''} aria-label="Unidades de ${escapeHtml(item.produto)} para fechar">
+              <span class="muted">/ ${Number(item.quantidade)}</span>
+            </label>
+            <strong class="line-item-subtotal">${money(item.subtotal)}</strong>
           </div>
-          <div><label for="paymentAmount-${index}">Valor aplicado à conta (R$)</label>
-            <input id="paymentAmount-${index}" data-payment-amount type="text" inputmode="decimal" placeholder="0,00" value="${escapeHtml(payment.valor ?? '')}" required ${locked ? 'disabled' : ''} />
+        `).join('')}</div>
+        <div id="selectionNotice" class="notice error" hidden></div>
+        <div class="total"><span>Total selecionado</span><span id="selectedTotal">${money(selectedItemsTotal())}</span></div>
+      </section>
+      <section class="detail-payment" aria-label="Pagamento">
+        <div id="cashierAccountSplit"></div>
+        <form id="closeForm">
+          <label>Pagamentos declarados</label>
+          <div id="paymentRows">${paymentRows.map((payment, index) => paymentRowHtml(index, payment, locked)).join('')}</div>
+          <button class="secondary" id="addPayment" type="button" ${locked ? 'disabled' : ''}>➕ Adicionar forma de pagamento</button>
+          <div class="form-row">
+            <div><label for="discount">Desconto (R$)</label><input id="discount" type="text" value="${escapeHtml(state.pendingClose?.body.desconto ?? 0)}" inputmode="decimal" placeholder="0,00" ${locked ? 'disabled' : ''} /></div>
           </div>
-          <div class="cash-received-field" ${payment.forma_pagamento === 'dinheiro' ? '' : 'hidden'}>
-            <label for="cashReceived-${index}">Valor recebido em dinheiro (R$)</label>
-            <input id="cashReceived-${index}" data-cash-received type="text" inputmode="decimal" placeholder="0,00" value="${escapeHtml(payment.valor_recebido ?? payment.valor ?? '')}" ${payment.forma_pagamento === 'dinheiro' ? 'required' : ''} ${locked ? 'disabled' : ''} />
-            <span class="cash-change-hint" data-cash-change aria-live="polite"></span>
-          </div>
-        </div>
-      `).join('')}</div>
-      <button class="secondary" id="addPayment" type="button" ${locked ? 'disabled' : ''}>Adicionar pagamento</button>
-      <div class="form-row">
-        <div><label for="discount">Desconto (R$)</label><input id="discount" type="text" value="${escapeHtml(state.pendingClose?.body.desconto ?? 0)}" inputmode="decimal" placeholder="0,00" ${locked ? 'disabled' : ''} /></div>
-      </div>
-      <div id="pendingCloseMessage" class="notice" ${state.pendingClose ? '' : 'hidden'}>A confirmação anterior foi perdida. Reenvie sem alterar os dados; a chave evita duplicar o fechamento.</div>
-      <button class="primary" type="submit" ${state.closing || !selectionCanClose() ? 'disabled' : ''}>${state.pendingClose ? 'Confirmar fechamento com segurança' : 'Registrar pagamento dos itens selecionados'}</button>
-    </form>
+          <div id="pendingCloseMessage" class="notice" ${state.pendingClose ? '' : 'hidden'}>A confirmação anterior foi perdida. Reenvie sem alterar os dados; a chave evita duplicar o fechamento.</div>
+          <button class="primary close-submit" type="submit" ${state.closing || !selectionCanClose() ? 'disabled' : ''}>${state.pendingClose ? 'Confirmar fechamento com segurança' : 'Registrar pagamento dos itens selecionados'}</button>
+        </form>
+      </section>
+    </div>
   `;
   window.renderAccountSplitCalculator(selectedItemsTotal(), 'cashierAccountSplit');
   byId('selectAllItems').addEventListener('change', (event) => {
@@ -325,30 +509,107 @@ function renderDetail() {
   byId('discount').addEventListener('blur', () => window.formatBrazilianMoneyInput(byId('discount')));
   byId('addPayment').addEventListener('click', () => {
     if (state.closing || state.pendingClose) return;
-    const index = byId('paymentRows').querySelectorAll('.payment-row').length;
-    const row = document.createElement('div');
-    row.className = 'form-row payment-row';
-    row.innerHTML = `
-      <div><label for="paymentMethod-${index}">Forma de pagamento</label>
-        <select id="paymentMethod-${index}" data-payment-method required>
-          ${Object.entries(PAYMENT_LABELS).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}
-        </select>
-      </div>
-      <div><label for="paymentAmount-${index}">Valor aplicado à conta (R$)</label>
-        <input id="paymentAmount-${index}" data-payment-amount type="text" inputmode="decimal" placeholder="0,00" required />
-      </div>
-      <div class="cash-received-field">
-        <label for="cashReceived-${index}">Valor recebido em dinheiro (R$)</label>
-        <input id="cashReceived-${index}" data-cash-received type="text" inputmode="decimal" placeholder="0,00" required />
-        <span class="cash-change-hint" data-cash-change aria-live="polite"></span>
-      </div>
-    `;
+    const index = Date.now();
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = paymentRowHtml(index, { forma_pagamento: 'dinheiro', valor: '' }, false).trim();
+    const row = wrapper.firstElementChild;
     byId('paymentRows').append(row);
     bindPaymentRow(row);
     updateSelectionDisplay();
   });
   byId('paymentRows').querySelectorAll('.payment-row').forEach(bindPaymentRow);
+  byId('paymentRows').addEventListener('click', (event) => {
+    const remove = event.target.closest('[data-remove-payment]');
+    if (!remove || state.closing || state.pendingClose) return;
+    const rows = byId('paymentRows').querySelectorAll('.payment-row');
+    if (rows.length <= 1) return;
+    remove.closest('.payment-row').remove();
+    // Com uma forma só, o valor volta a ser preenchido automaticamente com o total.
+    const remaining = [...byId('paymentRows').querySelectorAll('.payment-row')];
+    if (remaining.length === 1) {
+      remaining[0].querySelectorAll('[data-manual-edited]').forEach((input) => delete input.dataset.manualEdited);
+    }
+    updatePaymentRemoveButtons();
+    updateSelectionDisplay();
+  });
+  byId('printAccount').addEventListener('click', printAccount);
+  updatePaymentRemoveButtons();
   updateSelectionDisplay();
+}
+
+function paymentRowHtml(index, payment, locked) {
+  const isCash = payment.forma_pagamento === 'dinheiro';
+  return `
+    <div class="form-row payment-row">
+      <div><label for="paymentMethod-${index}">Forma de pagamento</label>
+        <select id="paymentMethod-${index}" data-payment-method required ${locked ? 'disabled' : ''}>
+          ${Object.entries(PAYMENT_LABELS).map(([value, label]) => `<option value="${value}" ${payment.forma_pagamento === value ? 'selected' : ''}>${label}</option>`).join('')}
+        </select>
+      </div>
+      <div><label for="paymentAmount-${index}">Valor (R$)</label>
+        <input id="paymentAmount-${index}" data-payment-amount type="text" inputmode="decimal" placeholder="0,00" value="${escapeHtml(payment.valor ?? '')}" required ${locked ? 'disabled' : ''} />
+      </div>
+      <div class="cash-received-field" ${isCash ? '' : 'hidden'}>
+        <label for="cashReceived-${index}">Recebido (R$)</label>
+        <input id="cashReceived-${index}" data-cash-received type="text" inputmode="decimal" placeholder="0,00" value="${escapeHtml(payment.valor_recebido ?? payment.valor ?? '')}" ${isCash ? 'required' : ''} ${locked ? 'disabled' : ''} />
+        <span class="cash-change-hint" data-cash-change aria-live="polite"></span>
+      </div>
+      <button class="payment-remove" type="button" data-remove-payment aria-label="Excluir esta forma de pagamento" title="Excluir esta forma de pagamento" ${locked ? 'disabled' : ''}>×</button>
+    </div>
+  `;
+}
+
+/** O × só aparece quando há mais de uma forma de pagamento. */
+function updatePaymentRemoveButtons() {
+  const rows = [...byId('paymentRows').querySelectorAll('.payment-row')];
+  rows.forEach((row) => {
+    row.querySelector('[data-remove-payment]').hidden = rows.length <= 1;
+  });
+}
+
+function receiptItems(quantities) {
+  return (state.detail?.itens || [])
+    .map((item) => ({ item, quantity: Number(quantities.get(Number(item.pedido_item_id)) || 0) }))
+    .filter(({ quantity }) => quantity > 0)
+    .map(({ item, quantity }) => ({
+      nome: item.produto,
+      quantidade: quantity,
+      subtotal: Number(item.preco_unitario) * quantity
+    }));
+}
+
+/** Imprime a conta (itens selecionados) e registra a impressão, como no gerenciador. */
+async function printAccount() {
+  if (!state.detail) return;
+  const itens = receiptItems(state.selectedItemQuantities);
+  if (!itens.length) {
+    message('Selecione ao menos um item para imprimir.', 'error');
+    return;
+  }
+  const janela = window.ReceiptPrinter.openWindow();
+  if (!janela) {
+    message('Permita a abertura da janela de impressão e tente novamente.', 'error');
+    return;
+  }
+  const mesa = state.detail.mesa;
+  try {
+    const response = await api(`${API_BASE_URL}/mesas/${Number(mesa.id)}/impressao`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item_ids: [...state.selectedItemIds] })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `Não foi possível registrar a impressão (${response.status})`);
+  } catch (error) {
+    janela.close();
+    message(`A impressão não foi registrada: ${error.message}`, 'error');
+    return;
+  }
+  window.ReceiptPrinter.write(janela, {
+    mesaNumero: mesa.numero,
+    itens,
+    desconto: (paymentCents(byId('discount')?.value || '0') ?? 0) / 100
+  });
 }
 
 function paymentCents(value) {
@@ -518,6 +779,17 @@ async function performClose(submission) {
       throw error;
     }
     const closedMesaId = Number(submission.body.mesa_id);
+    const receiptData = state.detail && Number(state.detail.mesa.id) === closedMesaId ? {
+      mesaNumero: state.detail.mesa.numero,
+      itens: receiptItems(new Map(Object.entries(submission.body.item_quantities || {})
+        .map(([id, quantity]) => [Number(id), Number(quantity)]))),
+      desconto: Number(submission.body.desconto) || 0,
+      pagamentos: (result.pagamentos || []).map((payment) => ({
+        rotulo: PAYMENT_LABELS[payment.forma_pagamento] || payment.forma_pagamento,
+        valor: payment.valor,
+        troco: payment.troco
+      }))
+    } : null;
     sessionStorage.removeItem(`pending-close:${closedMesaId}`);
     state.pendingClose = null;
     if (result.closed === false) {
@@ -532,7 +804,16 @@ async function performClose(submission) {
       const paymentSummary = result.pagamentos.map((payment) => `${PAYMENT_LABELS[payment.forma_pagamento]} ${money(payment.valor)}`).join(' + ');
       const changeSummary = result.pagamentos.reduce((sum, payment) => sum + Number(payment.troco || 0), 0);
       message(`Conta fechada. ${paymentSummary}. Total: ${money(result.total)}${changeSummary > 0 ? `. Troco: ${money(changeSummary)}` : ''}${result.replayed ? ' (confirmação recuperada)' : ''}.`, 'success');
-      byId('detailPanel').innerHTML = `<div class="notice success receipt">${escapeHtml(result.message)}<br>Total registrado: ${money(result.total)}<br>Histórico #${escapeHtml(result.historico.id)}</div>`;
+      byId('detailPanel').innerHTML = `<div class="notice success receipt">${escapeHtml(result.message)}<br>Total registrado: ${money(result.total)}<br>Histórico #${escapeHtml(result.historico.id)}</div>
+        ${receiptData?.itens.length ? '<button id="printReceipt" class="secondary" type="button">🖨️ Imprimir comprovante</button>' : ''}`;
+      byId('printReceipt')?.addEventListener('click', () => {
+        const janela = window.ReceiptPrinter.openWindow();
+        if (!janela) {
+          message('Permita a abertura da janela de impressão e tente novamente.', 'error');
+          return;
+        }
+        window.ReceiptPrinter.write(janela, receiptData);
+      });
     }
     await Promise.all([state.selectedId ? Promise.resolve() : loadAccounts(), loadCashReport()]);
   } catch (error) {
@@ -570,17 +851,40 @@ async function closeAccount(event) {
   await performClose(submission);
 }
 
+/** O relatório aparece no lugar do painel da conta (botão no topo). */
+function setReportOpen(open) {
+  byId('reportPanel').hidden = !open;
+  byId('detailPanel').hidden = open;
+  const toggle = byId('toggleReport');
+  toggle.setAttribute('aria-pressed', String(open));
+  toggle.textContent = open ? '← Voltar à conta' : '📊 Relatório de fechamentos';
+  if (open) loadCashReport();
+}
+
+byId('toggleReport').addEventListener('click', () => setReportOpen(byId('reportPanel').hidden));
 byId('accounts').addEventListener('click', (event) => {
   const button = event.target.closest('[data-account-id]');
-  if (button) loadDetail(button.dataset.accountId);
+  if (!button) return;
+  setReportOpen(false);
+  loadDetail(button.dataset.accountId);
 });
 byId('refresh').addEventListener('click', () => Promise.all([loadAccounts(), loadCashReport()]));
-byId('reportDate').addEventListener('change', loadCashReport);
-byId('reportToday').addEventListener('click', () => {
-  byId('reportDate').value = '';
+byId('reportPeriod').addEventListener('change', () => {
+  syncReportFields();
   loadCashReport();
 });
-byId('printReport').addEventListener('click', () => window.print());
+byId('reportDate').addEventListener('change', loadCashReport);
+byId('reportStart').addEventListener('change', loadCashReport);
+byId('reportEnd').addEventListener('change', loadCashReport);
+byId('reportToday').addEventListener('click', () => {
+  byId('reportPeriod').value = 'dia';
+  byId('reportDate').value = '';
+  syncReportFields();
+  loadCashReport();
+});
+byId('printReport').addEventListener('click', printPeriodReport);
+byId('printDaySummary').addEventListener('click', printDaySummary);
+byId('reportDays').addEventListener('change', loadCashReport);
 loadAccounts();
 loadCashReport();
 // Atualiza quando o servidor avisa de mudanças (SSE), com verificação de segurança periódica.

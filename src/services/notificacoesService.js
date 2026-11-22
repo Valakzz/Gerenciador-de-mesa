@@ -1,5 +1,6 @@
 import { database } from "../config/database.js";
 import { httpError } from "../lib/errors.js";
+import { ADMIN_NICKNAME } from "./pedidosService.js";
 
 const MAX_BIGINT = 9223372036854775807n;
 
@@ -36,10 +37,13 @@ export async function listNotifications({ cursor, role, nickname }) {
                    FROM batch AS visible
                    WHERE (
                        ($2 IN ('cozinha', 'admin') AND visible.tipo = 'pedido_recebido')
+                       -- Garçom: "pronto" dos próprios pedidos e dos pedidos do gerenciador
+                       -- (que qualquer garçom pode entregar), e todo pedido lançado pelo gerenciador.
                        OR ($2 = 'garcom' AND visible.tipo = 'pedido_pronto'
-                           AND visible.garcom_nickname = $3)
+                           AND visible.garcom_nickname IN ($3, $4))
+                       OR ($2 = 'garcom' AND visible.tipo = 'pedido_gerenciador')
                    )
                ), '[]'::json) AS events
-    `, [cursor, role, nickname]);
+    `, [cursor, role, nickname, ADMIN_NICKNAME]);
     return result.rows[0];
 }

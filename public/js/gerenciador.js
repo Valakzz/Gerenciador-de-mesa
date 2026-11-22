@@ -1,6 +1,5 @@
-const { API_BASE_URL, escapeHtml: escaparHtml, formatMoney } = window.AppUtils;
+const { API_BASE_URL, escapeHtml: escaparHtml, formatMoney, showToast } = window.AppUtils;
 
-let contadorMesas = 0;
 let mesaSelecionada = null;
 let cardapioData = [];
 let categoriasData = [];
@@ -13,6 +12,9 @@ let mesaIdDaSelecaoImpressao = null;
 let pedidosDesmarcadosParaImpressao = new Set();
 let pausaAtualizacaoSelecaoAte = 0;
 let versaoSelecaoImpressao = 0;
+// Grupos de produto que o usuário expandiu no painel (começam recolhidos);
+// guardado para que a atualização automática não feche o que está aberto.
+let gruposExpandidos = new Set();
 
 function pausarAtualizacaoAposSelecao() {
     pausaAtualizacaoSelecaoAte = Date.now() + 15000;
@@ -95,12 +97,10 @@ async function carregarMesas() {
         atualizarResumoMesas(mesas);
         container.innerHTML = '';
         if (mesas.length === 0) {
-            contadorMesas = 0;
             await adicionarMesa();
         } else {
             renderizarGradeMesas(mesas);
             renderizarMapaMesas();
-            contadorMesas = Math.max(...mesas.map(mesa => Number(mesa.numero) || 0));
             if (selectedMesaId !== null) {
                 mesaSelecionada = document.querySelector(`#mesas [data-id="${selectedMesaId}"]`);
                 if (isMenuOpen) mesaAtualParaPedido = mesaSelecionada;
@@ -121,8 +121,17 @@ async function carregarMesas() {
 }
 
 // ===== FUNÇÃO PARA ADICIONAR MESA (SALVA NO BANCO) =====
+// Usa o menor número livre (ex.: se a Mesa 1 foi apagada, ela é recriada antes da 33).
+function proximoNumeroMesa() {
+    const usados = new Set([...document.querySelectorAll('#mesas .mesa-card')]
+        .map((card) => Number(card.dataset.numero)));
+    let numero = 1;
+    while (usados.has(numero)) numero += 1;
+    return numero;
+}
+
 async function adicionarMesa() {
-    const numeroMesa = contadorMesas + 1;
+    const numeroMesa = proximoNumeroMesa();
     try {
         const response = await window.apiFetch(`${API_BASE_URL}/mesas`, {
             method: 'POST',
@@ -133,8 +142,6 @@ async function adicionarMesa() {
         if (!response.ok) {
             throw new Error(result.error || `Não foi possível criar a mesa (${response.status})`);
         }
-        const mesaSalva = result;
-        contadorMesas = Number(mesaSalva.numero);
         await carregarMesas();
     } catch (error) {
         alert('Erro ao criar mesa: ' + error.message);
@@ -255,6 +262,7 @@ async function abrirMesa(section) {
     if (mesaIdDaSelecaoImpressao !== mesaIdAtual) {
         mesaIdDaSelecaoImpressao = mesaIdAtual;
         pedidosDesmarcadosParaImpressao = new Set();
+        gruposExpandidos = new Set();
     }
     mesaSelecionada = section;
     marcarMesaSelecionada(mesaIdAtual);
@@ -322,8 +330,10 @@ async function abrirMesa(section) {
             const first = group[0];
             const totalQuantity = group.reduce((sum, item) => sum + Number(item.quantidade), 0);
             const subtotal = group.reduce((sum, item) => sum + Number(item.preco) * Number(item.quantidade), 0);
+            const chaveGrupo = JSON.stringify([first.nome, first.preco, first.observacao, first.status]);
+            const expandido = gruposExpandidos.has(chaveGrupo);
             return `
-            <div class="pedido-item pedido-item-aberto">
+            <div class="pedido-item${expandido ? ' pedido-item-aberto' : ''}" data-grupo="${escaparHtml(chaveGrupo)}">
                 <label class="pedido-selecao-produto" title="Selecionar produto no fechamento impresso">
                     <input class="pedido-selecao pedido-selecao-grupo" type="checkbox" checked aria-label="Selecionar ${escaparHtml(first.nome)}">
                 </label>
@@ -334,10 +344,10 @@ async function abrirMesa(section) {
                 <div class="pedido-direita">
                     <span class="pedido-preco">${formatMoney(subtotal)}</span>
                 </div>
-                <button class="pedido-toggle" type="button" aria-label="Ocultar detalhes de ${escaparHtml(first.nome)}">⌃</button>
+                <button class="pedido-toggle" type="button" aria-expanded="${expandido}" aria-label="Mostrar ou ocultar detalhes de ${escaparHtml(first.nome)}">${expandido ? '⌃' : '⌄'}</button>
                 <div class="pedido-unidades">${group.map((pedido) => `
                     <div class="pedido-unidade">
-                        <label><input class="pedido-selecao" type="checkbox" data-pedido-selecao="${Number(pedido.pedido_id)}" ${pedidosDesmarcadosParaImpressao.has(Number(pedido.pedido_id)) ? '' : 'checked'} aria-label="Selecionar ${escaparHtml(pedido.nome)} no fechamento impresso"> ${Number(pedido.quantidade)}x neste lançamento</label>
+                        <label><input class="pedido-selecao" type="checkbox" data-pedido-selecao="${Number(pedido.pedido_id)}" ${pedidosDesmarcadosParaImpressao.has(Number(pedido.pedido_id)) ? '' : 'checked'} aria-label="Selecionar ${escaparHtml(pedido.nome)} no fechamento impresso"> ${Number(pedido.quantidade)}x ${escaparHtml(pedido.nome)}</label>
                         ${pedido.observacao ? `<span>${escaparHtml(pedido.observacao)}</span>` : ''}
                         ${pedido.status !== 'cancelado' ? `<div class="pedido-remocoes"><button class="btn-remover-unidade" type="button" aria-label="Remover uma unidade" data-action="remover-unidade" data-id="${Number(pedido.pedido_id)}">Remover 1</button></div>` : ''}
                     </div>
@@ -397,6 +407,8 @@ async function abrirMesa(section) {
         toggle.addEventListener('click', () => {
             const item = toggle.closest('.pedido-item');
             const aberto = item.classList.toggle('pedido-item-aberto');
+            if (aberto) gruposExpandidos.add(item.dataset.grupo);
+            else gruposExpandidos.delete(item.dataset.grupo);
             toggle.textContent = aberto ? '⌃' : '⌄';
             toggle.setAttribute('aria-expanded', String(aberto));
         });
@@ -496,11 +508,8 @@ async function abrirCardapio() {
     document.getElementById('mesasContainer').hidden = true;
     document.getElementById('cardapioContainer').hidden = false;
     renderizarRascunhoPedido();
-    if (cardapioData.length === 0 || categoriasData.length === 0) {
-        await carregarCardapio();
-    } else {
-        renderizarCardapio(filtroAtual);
-    }
+    // Recarrega sempre: produtos novos ou alterados no estoque aparecem na hora.
+    await carregarCardapio();
 }
 
 async function carregarCardapio() {
@@ -515,7 +524,9 @@ async function carregarCardapio() {
         cardapioData = await comidasRes.json();
         categoriasData = await categoriasRes.json();
         renderizarFiltros();
-        renderizarCardapio('todos');
+        const filtroExiste = filtroAtual === 'todos'
+            || categoriasData.some((categoria) => Number(categoria.id) === Number(filtroAtual));
+        filtrarCardapio(filtroExiste ? filtroAtual : 'todos');
     } catch (error) {
         container.innerHTML = `<div class="loading error">❌ ${escaparHtml(error.message)}</div>`;
     }
@@ -567,13 +578,18 @@ function renderizarItem(item) {
     const quantidadeAtual = itensPedidoEmMontagem
         .filter(linha => Number(linha.comida_id) === Number(item.id))
         .reduce((total, linha) => total + linha.quantidade, 0);
+    const indisponivel = item.disponivel === false;
     return `
-        <div class="cardapio-item">
+        <div class="cardapio-item ${indisponivel ? 'indisponivel' : ''}">
             ${quantidadeAtual > 0 ? `<div class="item-badge">${quantidadeAtual}</div>` : ''}
+            ${item.foto_url ? `<img class="item-foto" src="${escaparHtml(item.foto_url)}" alt="" loading="lazy">` : ''}
             <div class="item-nome">${escaparHtml(item.nome)}</div>
             ${item.descricao ? `<div class="item-descricao">${escaparHtml(item.descricao)}</div>` : ''}
             <div class="item-preco">${formatMoney(item.preco)}</div>
-            <button class="btn-adicionar-item" type="button" data-action="adicionar-item" data-id="${Number(item.id)}" ${envioPedidoPendente ? 'disabled' : ''}>➕ Adicionar</button>
+            ${indisponivel ? '<div class="item-indisponivel">Indisponível</div>'
+                : item.estoque_disponivel !== null && item.estoque_disponivel !== undefined && item.estoque_disponivel <= 5
+                    ? `<div class="item-estoque-baixo">Restam ${Math.floor(item.estoque_disponivel)}</div>` : ''}
+            <button class="btn-adicionar-item" type="button" data-action="adicionar-item" data-id="${Number(item.id)}" ${envioPedidoPendente || indisponivel ? 'disabled' : ''}>${indisponivel ? 'Indisponível' : '➕ Adicionar'}</button>
         </div>
     `;
 }
@@ -600,6 +616,18 @@ function adicionarItemMesa(id, botao) {
         return;
     }
 
+    if (item.disponivel === false) {
+        showToast(`${item.nome} está indisponível (sem estoque).`, 'error');
+        return;
+    }
+    if (item.estoque_disponivel !== null && item.estoque_disponivel !== undefined) {
+        const noRascunho = itensPedidoEmMontagem.filter((linha) => Number(linha.comida_id) === Number(item.id))
+            .reduce((total, linha) => total + linha.quantidade, 0);
+        if (noRascunho + 1 > Math.floor(item.estoque_disponivel)) {
+            showToast(`Estoque insuficiente de ${item.nome}: restam ${Math.floor(item.estoque_disponivel)}.`, 'error');
+            return;
+        }
+    }
     const draftLine = itensPedidoEmMontagem.find((line) =>
         Number(line.comida_id) === Number(item.id) && line.observacao === '');
     if (draftLine) draftLine.quantidade += 1;
@@ -636,22 +664,28 @@ function renderizarRascunhoPedido() {
                 <strong>${escaparHtml(item.nome)}</strong>
                 <button type="button" class="rascunho-remover" data-action="remover-rascunho" data-index="${index}" aria-label="Remover ${escaparHtml(item.nome)}" ${bloqueado ? 'disabled' : ''}>×</button>
             </div>
-            <label>Quantidade
-                <input type="number" min="1" step="1" inputmode="numeric" value="${item.quantidade}" data-rascunho-campo="quantidade" data-index="${index}" ${bloqueado ? 'disabled' : ''}>
-            </label>
-            <label>Observação
-                <textarea rows="2" maxlength="500" placeholder="Ex.: sem queijo" data-rascunho-campo="observacao" data-index="${index}" ${bloqueado ? 'disabled' : ''}>${escaparHtml(item.observacao)}</textarea>
-            </label>
-            <span class="rascunho-subtotal">${formatMoney(item.preco * item.quantidade)}</span>
+            <div class="rascunho-linha-controles">
+                <div class="rascunho-qtd" role="group" aria-label="Quantidade de ${escaparHtml(item.nome)}">
+                    <button type="button" data-action="rascunho-qtd" data-delta="-1" data-index="${index}" aria-label="Diminuir" ${bloqueado || item.quantidade <= 1 ? 'disabled' : ''}>−</button>
+                    <input type="number" min="1" step="1" inputmode="numeric" value="${item.quantidade}" data-rascunho-campo="quantidade" data-index="${index}" aria-label="Quantidade" ${bloqueado ? 'disabled' : ''}>
+                    <button type="button" data-action="rascunho-qtd" data-delta="1" data-index="${index}" aria-label="Aumentar" ${bloqueado ? 'disabled' : ''}>+</button>
+                </div>
+                <span class="rascunho-subtotal">${formatMoney(item.preco * item.quantidade)}</span>
+            </div>
+            <textarea class="rascunho-obs" rows="1" maxlength="500" placeholder="Observação (ex.: sem queijo)" aria-label="Observação de ${escaparHtml(item.nome)}" data-rascunho-campo="observacao" data-index="${index}" ${bloqueado ? 'disabled' : ''}>${escaparHtml(item.observacao)}</textarea>
         </div>
     `).join('');
 
     painel.innerHTML = `
         <section class="manager-order-draft" aria-labelledby="rascunho-titulo">
-            <h2 id="rascunho-titulo">Pedido em montagem</h2>
-            <p class="rascunho-mesa">${nomeMesa}</p>
+            <div class="rascunho-cabecalho">
+                <h2 id="rascunho-titulo">Pedido em montagem</h2>
+                <p class="rascunho-mesa">${nomeMesa}</p>
+            </div>
             ${envioPedidoPendente ? '<p class="rascunho-aviso">Envio sem confirmação. Reenvie para confirmar sem duplicar o pedido.</p>' : ''}
-            ${linhas || '<p class="rascunho-vazio">Selecione os produtos no cardápio para montar o pedido.</p>'}
+            <div class="rascunho-itens">
+                ${linhas || '<p class="rascunho-vazio">Selecione os produtos no cardápio para montar o pedido.</p>'}
+            </div>
             <div class="rascunho-total"><strong>Total:</strong><strong>${formatMoney(total)}</strong></div>
             <button type="button" class="rascunho-enviar" data-action="enviar-pedido" ${!itensPedidoEmMontagem.length ? 'disabled' : ''}>
                 ${envioPedidoPendente ? '🔄 Reenviar pedido' : '📨 Enviar pedido completo'}
@@ -665,9 +699,21 @@ function atualizarItemRascunho(index, campo, valor) {
     if (campo === 'quantidade') {
         const quantidade = Number.parseInt(valor, 10);
         if (!Number.isSafeInteger(quantidade) || quantidade < 1) {
-            alert('Informe uma quantidade inteira maior que zero.');
+            showToast('Informe uma quantidade inteira maior que zero.', 'error');
             renderizarRascunhoPedido();
             return;
+        }
+        const linha = itensPedidoEmMontagem[index];
+        const produto = cardapioData.find((food) => Number(food.id) === Number(linha.comida_id));
+        if (produto && produto.estoque_disponivel !== null && produto.estoque_disponivel !== undefined) {
+            const outrasLinhas = itensPedidoEmMontagem
+                .filter((outra, i) => i !== index && Number(outra.comida_id) === Number(linha.comida_id))
+                .reduce((total, outra) => total + outra.quantidade, 0);
+            if (outrasLinhas + quantidade > Math.floor(produto.estoque_disponivel)) {
+                showToast(`Estoque insuficiente de ${produto.nome}: restam ${Math.floor(produto.estoque_disponivel)}.`, 'error');
+                renderizarRascunhoPedido();
+                return;
+            }
         }
         itensPedidoEmMontagem[index].quantidade = quantidade;
     } else if (campo === 'observacao') {
@@ -734,19 +780,23 @@ async function enviarPedidoMontado() {
             throw new Error(data.error || `Erro ao enviar pedido (${response.status})`);
         }
 
-        await response.json();
+        const resultado = await response.json();
+        const vaiParaCozinha = (resultado.pedidos || []).some((item) => item.status === 'pendente');
         sessionStorage.removeItem(chaveEnvioPendente(mesaId));
         sessionStorage.removeItem(chaveRascunhoPedido(mesaId));
         itensPedidoEmMontagem = [];
         envioPedidoPendente = null;
         rascunhoMesaId = null;
+        const numeroMesa = mesaAtualParaPedido?.dataset.numero;
         fecharCardapio();
+        showToast(vaiParaCozinha
+            ? `✅ Pedido da Mesa ${numeroMesa} enviado para a cozinha`
+            : `✅ Pedido da Mesa ${numeroMesa} registrado`);
         await carregarMesas();
-        alert('Pedido enviado com sucesso!');
     } catch (error) {
         console.error('Erro ao enviar pedido montado:', error);
         renderizarRascunhoPedido();
-        alert(`Erro ao enviar pedido: ${error.message}`);
+        showToast(`Erro ao enviar pedido: ${error.message}`, 'error');
     }
 }
 
@@ -841,13 +891,6 @@ async function imprimirConta() {
         return;
     }
 
-    let total = 0;
-    let pedidosHTML = '';
-    const dataHora = new Date();
-    const dataFormatada = dataHora.toLocaleDateString('pt-BR');
-    const horaFormatada = dataHora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    const numeroComanda = Math.floor(Math.random() * 1000).toString().padStart(4, '0');
-
     const painel = document.getElementById('painel');
     const idsSelecionados = new Set([...painel.querySelectorAll('[data-pedido-selecao]:checked')]
         .map((checkbox) => Number(checkbox.dataset.pedidoSelecao)));
@@ -858,7 +901,7 @@ async function imprimirConta() {
         alert('Selecione ao menos um item para imprimir!');
         return;
     }
-    const janela = window.open('', '_blank', 'width=400,height=600,menubar=no,toolbar=no,location=no,status=no');
+    const janela = window.ReceiptPrinter.openWindow();
     if (!janela) {
         alert('Permita a abertura da janela de impressão e tente novamente.');
         return;
@@ -880,127 +923,14 @@ async function imprimirConta() {
         return;
     }
 
-    for (const pedido of pedidosSelecionados) {
-        const subtotal = pedido.preco * pedido.quantidade;
-        total += subtotal;
-        const nomeItem = pedido.nome.length > 28 ? pedido.nome.substring(0, 25) + '...' : pedido.nome;
-        pedidosHTML += `
-            <div class="item-linha">
-                <span class="item-nome">${escaparHtml(nomeItem)}</span>
-                <span class="item-qtd">${Number(pedido.quantidade)}x</span>
-                <span class="item-preco">${subtotal.toFixed(2).replace('.', ',')}</span>
-            </div>
-        `;
-    }
-
-    const mesaNome = mesaSelecionada.querySelector('h2').textContent;
-    const numeroMesa = mesaNome.replace(/\D/g, '');
-
-    janela.document.write(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>NOTA FISCAL - ${escaparHtml(mesaNome)}</title>
-            <link rel="stylesheet" href="${window.location.origin}/css/recibo.css">
-        </head>
-        <body>
-            <div class="nota" id="notaFiscal">
-                <div class="receipt-header">
-                    <div class="nome-restaurante">🏖️ RESTAURANTE PRAIA</div>
-                    <div class="endereco">Av. Beira Mar, 123 - Centro</div>
-                    <div class="telefone">Tel: (11) 99999-9999</div>
-                    <div class="cnpj">CNPJ: 00.000.000/0001-00</div>
-                    <div class="divisoria"></div>
-                    <div class="nao-fiscal">CUPOM NÃO FISCAL</div>
-                </div>
-                <div class="info-nota">
-                    <span><span class="label">Mesa:</span> ${escaparHtml(numeroMesa)}</span>
-                    <span><span class="label">Comanda:</span> ${numeroComanda}</span>
-                </div>
-                <div class="info-nota">
-                    <span><span class="label">Data:</span> ${dataFormatada}</span>
-                    <span><span class="label">Hora:</span> ${horaFormatada}</span>
-                </div>
-                <div class="info-nota">
-                    <span><span class="label">Atendente:</span> Admin</span>
-                    <span><span class="label">N°:</span> ${new Date().getTime().toString().slice(-6)}</span>
-                </div>
-                <div class="itens-header">
-                    <span>ITEM</span>
-                    <span>QTD</span>
-                    <span>R$</span>
-                </div>
-                ${pedidosHTML}
-                <div class="totais">
-                    <div class="linha-total">
-                        <span class="label">Subtotal</span>
-                        <span class="valor">${formatMoney(total)}</span>
-                    </div>
-                    <div class="linha-total">
-                        <span class="label">Desconto</span>
-                        <span class="valor">R$ 0,00</span>
-                    </div>
-                    <div class="linha-total total-geral">
-                        <span class="label">TOTAL</span>
-                        <span class="valor">${formatMoney(total)}</span>
-                    </div>
-                </div>
-                <div class="pagamento">
-                    <div class="linha-pag cabecalho-pagamento">
-                        <span>Forma de Pagamento</span>
-                        <span>Valor</span>
-                    </div>
-                    <div class="linha-pag dinheiro">
-                        <span>Dinheiro</span>
-                        <span>${formatMoney(total)}</span>
-                    </div>
-                    <div class="linha-pag troco">
-                        <span>Troco</span>
-                        <span>R$ 0,00</span>
-                    </div>
-                </div>
-                <div class="codigo-barras">
-                    ||||||||||||||||||||||||||||||||||||||||
-                    <span class="numero">${new Date().getTime().toString().slice(-8)}</span>
-                </div>
-                <div class="footer">
-                    <div class="agradecimento">🙏 OBRIGADO!</div>
-                    <div>Volte sempre!</div>
-                    <div class="obs">* Produtos sujeitos a disponibilidade</div>
-                    <div class="obs">** Cupom não fiscal</div>
-                    <div class="receipt-timestamp">
-                        ${dataFormatada} ${horaFormatada} - #${numeroComanda}
-                    </div>
-                </div>
-                <div class="corte">
-                    - - - - - - - - - - - - - - - - - - - - - - - -
-                    <br>CORTE AQUI
-                </div>
-            </div>
-            <div class="no-print">
-                <button class="receipt-button receipt-button-print" type="button">
-                    🖨️ IMPRIMIR
-                </button>
-                <br>
-                <button class="receipt-button receipt-button-close" type="button">
-                    Fechar
-                </button>
-            </div>
-        </body>
-        </html>
-    `);
-
-    janela.document.close();
-
-    // A janela herda a CSP desta página (sem scripts inline): os botões e a
-    // impressão automática são ligados a partir daqui.
-    janela.document.querySelector('.receipt-button-print')?.addEventListener('click', () => janela.print());
-    janela.document.querySelector('.receipt-button-close')?.addEventListener('click', () => janela.close());
-    const imprimirAposCarregar = () => setTimeout(() => janela.print(), 800);
-    if (janela.document.readyState === 'complete') imprimirAposCarregar();
-    else janela.addEventListener('load', imprimirAposCarregar, { once: true });
+    window.ReceiptPrinter.write(janela, {
+        mesaNumero: mesaSelecionada.dataset.numero,
+        itens: pedidosSelecionados.map((pedido) => ({
+            nome: pedido.nome,
+            quantidade: pedido.quantidade,
+            subtotal: pedido.preco * pedido.quantidade
+        }))
+    });
 }
 
 // ===== AÇÕES DA TELA (delegação de eventos; a CSP não permite onclick inline) =====
@@ -1014,6 +944,11 @@ document.addEventListener('click', (event) => {
         case 'filtrar': filtrarCardapio(alvo.dataset.categoria === 'todos' ? 'todos' : Number(alvo.dataset.categoria)); break;
         case 'adicionar-item': adicionarItemMesa(Number(alvo.dataset.id), alvo); break;
         case 'remover-rascunho': removerItemRascunho(Number(alvo.dataset.index)); break;
+        case 'rascunho-qtd': {
+            const item = itensPedidoEmMontagem[Number(alvo.dataset.index)];
+            if (item) atualizarItemRascunho(Number(alvo.dataset.index), 'quantidade', item.quantidade + Number(alvo.dataset.delta));
+            break;
+        }
         case 'enviar-pedido': enviarPedidoMontado(); break;
         case 'remover-unidade': removerItemDireto(Number(alvo.dataset.id), 1); break;
         case 'remover-grupo': removerGrupoPedidoDireto(...alvo.dataset.ids.split(',').map(Number)); break;

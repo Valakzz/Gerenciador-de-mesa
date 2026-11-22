@@ -15,6 +15,8 @@
     <header>
       <div><h1>Caixa</h1><small id="connection">Conectando...</small></div>
       <div class="header-actions">
+        <button id="toggleReport" class="secondary" type="button" aria-pressed="false">📊 Relatório de fechamentos</button>
+        <a class="secondary header-link" href="/gerenciador">Gerenciador de mesas</a>
         <button id="refresh" class="secondary" type="button">Atualizar</button>
       </div>
     </header>
@@ -27,16 +29,37 @@
       <section class="panel" id="detailPanel">
         <div class="empty">Selecione uma conta para consultar os itens e fechar.</div>
       </section>
-      <section class="panel report-panel">
+      <section class="panel report-panel" id="reportPanel" hidden>
         <div class="report-heading">
           <h2>Relatório de fechamentos</h2>
           <span id="reportUpdated" class="muted">Carregando...</span>
         </div>
         <div class="report-controls">
-          <label for="reportDate">Data do relatório</label>
-          <input id="reportDate" type="date">
+          <label class="report-field">Período
+            <select id="reportPeriod">
+              <option value="dia">Dia específico</option>
+              <option value="dias">Últimos dias</option>
+              <option value="semana">Última semana (7 dias)</option>
+              <option value="mes">Último mês (30 dias)</option>
+              <option value="tudo">Desde o início</option>
+              <option value="intervalo">Intervalo de datas</option>
+            </select>
+          </label>
+          <label class="report-field" data-report-field="dia">Data
+            <input id="reportDate" type="date">
+          </label>
+          <label class="report-field" data-report-field="dias" hidden>Quantos dias
+            <input id="reportDays" type="number" min="1" max="366" step="1" value="3" inputmode="numeric">
+          </label>
+          <label class="report-field" data-report-field="intervalo" hidden>De
+            <input id="reportStart" type="date">
+          </label>
+          <label class="report-field" data-report-field="intervalo" hidden>Até
+            <input id="reportEnd" type="date">
+          </label>
           <button id="reportToday" class="secondary" type="button">Hoje</button>
-          <button id="printReport" class="secondary" type="button">Imprimir relatório</button>
+          <button id="printReport" class="secondary" type="button" title="Imprime o período escolhido">🖨️ Imprimir relatório</button>
+          <button id="printDaySummary" class="secondary" type="button" title="Dinheiro, cartão, pix e valor de cada mesa do dia escolhido (ou de hoje)">🧾 Resumo do dia</button>
         </div>
         <h3 id="reportDateLabel" class="report-date-label"></h3>
         <div class="cash-summary">
@@ -45,7 +68,7 @@
         </div>
         <div id="paymentTotals" class="payment-totals"></div>
         <div class="cash-summary report-general-total">
-          <span>Total geral do dia</span>
+          <span id="reportGeneralLabel">Total geral do dia</span>
           <strong id="reportGeneralTotal">—</strong>
         </div>
         <div id="closedAccounts"><div class="empty">Carregando histórico...</div></div>
@@ -57,6 +80,7 @@
   <script src="/js/realtime.js"></script>
   <script src="/js/account-split.js"></script>
   <script src="/js/money-input.js"></script>
+  <script src="/js/receipt.js"></script>
   <script src="/js/caixa.js"></script>
 </body>
 </html>
