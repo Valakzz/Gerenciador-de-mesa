@@ -72,6 +72,25 @@ export const atualizarLayoutMesa = handle("Não foi possível salvar a posição
     response.json(await mesas.updateMesaLayout(mesaId, layout));
 });
 
+export const listarMesasDesativadas = handle("Não foi possível carregar as mesas desativadas", async (_request, response) => {
+    response.json(await mesas.listInactiveMesas());
+});
+
+export const alterarAtivacaoMesa = handle("Não foi possível alterar a mesa", async (request, response) => {
+    const mesaId = parsePositiveInteger(request.params.id, "id");
+    const ativa = request.body?.ativa;
+    if (typeof ativa !== "boolean") throw httpError("Informe ativa: true ou false", 400);
+    response.json(await mesas.setMesaActive(mesaId, ativa));
+});
+
+export const alterarAberturaArea = handle("Não foi possível alterar a área", async (request, response) => {
+    const area = String(request.params.area || "");
+    if (!TABLE_AREAS.has(area)) throw httpError("Área da mesa inválida", 400);
+    const aberta = request.body?.aberta;
+    if (typeof aberta !== "boolean") throw httpError("Informe aberta: true ou false", 400);
+    response.json(await mesas.setAreaOpen(area, aberta));
+});
+
 export const deletarMesa = handle("Não foi possível remover a mesa", async (request, response) => {
     await mesas.deleteMesa(parsePositiveInteger(request.params.id, "id"));
     response.json({ message: "Mesa removida" });

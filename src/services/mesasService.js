@@ -1,9 +1,16 @@
 import { database } from "../config/database.js";
 import { httpError } from "../lib/errors.js";
 import { withTransaction } from "../lib/transaction.js";
-import { getTableAndLock, OPEN_QTY } from "./orderState.js";
+import { getTableAndLock, hasOpenItems, OPEN_QTY } from "./orderState.js";
 
 export async function createMesa(numero) {
+    // Número de mesa desativada: reativa a mesma mesa em vez de deixar um buraco na numeração.
+    const reactivated = await database.query(`
+        UPDATE mesas SET ativa = TRUE, fechada_com_area = FALSE, status = 'livre'
+        WHERE numero = $1 AND NOT ativa
+        RETURNING *
+    `, [numero]);
+    if (reactivated.rows[0]) return { ...reactivated.rows[0], reativada: true };
     try {
         const result = await database.query(
             "INSERT INTO mesas (numero, status) VALUES ($1, 'livre') RETURNING *",
@@ -57,6 +64,7 @@ export async function listMesas() {
         FROM mesas m
         LEFT JOIN activity a ON a.mesa_id = m.id
         LEFT JOIN mesa_impressoes imp ON imp.mesa_id = m.id
+        WHERE m.ativa
         ORDER BY m.numero
     `);
     return result.rows.map((row) => ({
@@ -138,6 +146,83 @@ export async function updateMesaLayout(mesaId, { area, formato, mapaX, mapaY, po
         mapa_x: row.mapa_x === null ? null : Number(row.mapa_x),
         mapa_y: row.mapa_y === null ? null : Number(row.mapa_y)
     };
+}
+
+/** Mesas desativadas, para o gerenciador poder reativá-las. */
+export async function listInactiveMesas() {
+    const result = await database.query(
+        "SELECT id, numero, area, formato, fechada_com_area FROM mesas WHERE NOT ativa ORDER BY numero"
+    );
+    return result.rows;
+}
+
+/**
+ * Desativa ou reativa uma mesa. Só desativa mesa sem conta aberta; ao desativar,
+ * apaga a marca de conta impressa. A posição no mapa é mantida: ao voltar, a mesa
+ * reaparece onde estava.
+ */
+export async function setMesaActive(mesaId, ativa) {
+    return withTransaction("ativação de mesa", async (client) => {
+        await getTableAndLock(client, mesaId);
+        if (!ativa) {
+            if (await hasOpenItems(client, mesaId)) {
+                throw httpError("Não é possível desativar uma mesa com conta aberta. Feche a conta antes.", 409);
+            }
+            await client.query("DELETE FROM mesa_impressoes WHERE mesa_id = $1", [mesaId]);
+        }
+        const result = await client.query(`
+            UPDATE mesas SET
+                ativa = $2,
+                fechada_com_area = FALSE,
+                status = CASE WHEN $2 THEN status ELSE 'livre' END
+            WHERE id = $1
+            RETURNING id, numero, area, formato, ativa
+        `, [mesaId, ativa]);
+        return result.rows[0];
+    });
+}
+
+/**
+ * Fecha ou reabre uma área inteira. Fechar desativa todas as mesas ativas da área
+ * (recusa se alguma tiver conta aberta); reabrir reativa só as que foram fechadas
+ * junto com a área, não as desativadas uma a uma.
+ */
+export async function setAreaOpen(area, aberta) {
+    return withTransaction("abertura de área", async (client) => {
+        if (aberta) {
+            const result = await client.query(`
+                UPDATE mesas SET ativa = TRUE, fechada_com_area = FALSE
+                WHERE area = $1 AND NOT ativa AND fechada_com_area
+                RETURNING numero
+            `, [area]);
+            const numeros = result.rows.map((row) => Number(row.numero)).sort((x, y) => x - y);
+            return { area, aberta: true, mesas: numeros };
+        }
+        const mesasDaArea = await client.query(
+            "SELECT id, numero FROM mesas WHERE area = $1 AND ativa ORDER BY numero FOR UPDATE",
+            [area]
+        );
+        const comConta = [];
+        for (const mesa of mesasDaArea.rows) {
+            if (await hasOpenItems(client, mesa.id)) comConta.push(Number(mesa.numero));
+        }
+        if (comConta.length > 0) {
+            const lista = comConta.join(", ");
+            throw httpError(
+                comConta.length === 1
+                    ? `Não é possível fechar a área: a mesa ${lista} está com conta aberta.`
+                    : `Não é possível fechar a área: as mesas ${lista} estão com conta aberta.`,
+                409
+            );
+        }
+        const ids = mesasDaArea.rows.map((mesa) => mesa.id);
+        await client.query("DELETE FROM mesa_impressoes WHERE mesa_id = ANY($1::bigint[])", [ids]);
+        await client.query(`
+            UPDATE mesas SET ativa = FALSE, fechada_com_area = TRUE, status = 'livre'
+            WHERE id = ANY($1::bigint[])
+        `, [ids]);
+        return { area, aberta: false, mesas: mesasDaArea.rows.map((mesa) => Number(mesa.numero)) };
+    });
 }
 
 export async function deleteMesa(mesaId) {

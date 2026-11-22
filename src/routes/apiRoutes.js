@@ -61,10 +61,13 @@ router.get("/categorias", allowRoles(...ALL_ROLES), menu.listarCategorias);
 router.post("/categorias", allowRoles("admin"), notify("estoque", "cardapio"), menu.criarCategoria);
 
 router.get("/mesas", allowRoles(...ALL_ROLES), mesas.listarMesas);
+router.get("/mesas/desativadas", allowRoles("admin"), mesas.listarMesasDesativadas);
 router.post("/mesas", allowRoles("admin"), notify("mesas"), mesas.criarMesa);
 router.post("/mesas/:id/impressao", allowRoles("admin"), notify("mesas"), mesas.marcarContaImpressa);
 router.put("/mesas/:id", allowRoles("admin"), notify("mesas"), mesas.atualizarMesa);
 router.put("/mesas/:id/layout", allowRoles("admin"), notify("mesas"), mesas.atualizarLayoutMesa);
+router.put("/mesas/:id/ativa", allowRoles("admin"), notify("mesas"), mesas.alterarAtivacaoMesa);
+router.put("/mesas/areas/:area", allowRoles("admin"), notify("mesas"), mesas.alterarAberturaArea);
 router.delete("/mesas/:id", allowRoles("admin"), notify("mesas"), mesas.deletarMesa);
 
 router.post("/pedidos", allowRoles("garcom", "admin"), notify(...ORDER_SCOPES), pedidos.criarPedido);
