@@ -15,6 +15,31 @@ import {
 } from "./orderState.js";
 
 const PAYMENT_METHODS = new Set(["dinheiro", "cartao_debito", "cartao_credito", "pix"]);
+/** Taxa de serviço opcional, cobrada sobre o valor já com desconto. */
+export const SERVICE_FEE_PERCENT = 10;
+
+export function serviceFeeCents(baseCents) {
+    return Math.round((baseCents * SERVICE_FEE_PERCENT) / 100);
+}
+
+/** Pagamentos parciais da conta atual da mesa (ainda não concluída). */
+const PENDING_PARTIALS_SQL = `
+    SELECT h.id, h.criado_em,
+           h.subtotal_bruto AS subtotal, h.desconto, h.taxa_servico, h.total,
+           COALESCE((
+               SELECT json_agg(json_build_object(
+                   'produto', hi.produto_nome, 'quantidade', hi.quantidade, 'subtotal', hi.subtotal
+               ) ORDER BY hi.id)
+               FROM historico_itens hi WHERE hi.historico_id = h.id
+           ), '[]'::json) AS itens,
+           COALESCE((
+               SELECT json_agg(json_build_object('forma_pagamento', pd.forma_pagamento, 'valor', pd.valor) ORDER BY pd.id)
+               FROM pagamentos_declarados pd WHERE pd.historico_id = h.id
+           ), '[]'::json) AS pagamentos
+    FROM historico_pedidos h
+    WHERE h.mesa_id = $1 AND h.concluido_em IS NULL
+    ORDER BY h.id
+`;
 
 export async function listOpenAccounts() {
     const result = await database.query(`
@@ -23,7 +48,11 @@ export async function listOpenAccounts() {
                COUNT(pi.id) FILTER (WHERE pi.status_preparo NOT IN ('cancelado', 'entregue')
                    AND ${OPEN_QTY} > 0)::int AS itens_bloqueando_fechamento,
                COALESCE(SUM(pi.preco_unitario_snapshot * ${OPEN_QTY})
-                   FILTER (WHERE pi.status_preparo = 'entregue'), 0)::numeric(12,2) AS total
+                   FILTER (WHERE pi.status_preparo = 'entregue'), 0)::numeric(12,2) AS total,
+               COALESCE((
+                   SELECT SUM(h.total) FROM historico_pedidos h
+                   WHERE h.mesa_id = m.id AND h.concluido_em IS NULL
+               ), 0)::numeric(12,2) AS total_pago_parcial
         FROM mesas m
         JOIN pedidos p ON p.mesa_id = m.id AND p.status = 'aberto'
         JOIN pedido_itens pi ON pi.pedido_id = p.id
@@ -31,7 +60,11 @@ export async function listOpenAccounts() {
         HAVING SUM(${OPEN_QTY}) FILTER (WHERE pi.status_preparo <> 'cancelado') > 0
         ORDER BY m.numero
     `);
-    return result.rows.map((row) => ({ ...row, total: Number(row.total) }));
+    return result.rows.map((row) => ({
+        ...row,
+        total: Number(row.total),
+        total_pago_parcial: Number(row.total_pago_parcial)
+    }));
 }
 
 export async function getAccountDetail(mesaId, { includeWaiter }) {
@@ -65,11 +98,30 @@ export async function getAccountDetail(mesaId, { includeWaiter }) {
         ? sum + parseCurrencyCents(item.preco_unitario, "Preço registrado", { allowZero: false }) * item.quantidade
         : sum, 0);
     const blockers = items.filter((item) => item.status !== "entregue").length;
+    const openCents = items.reduce((sum, item) =>
+        sum + parseCurrencyCents(item.preco_unitario, "Preço registrado", { allowZero: false }) * item.quantidade, 0);
+    const partials = (await database.query(PENDING_PARTIALS_SQL, [mesaId])).rows.map((row) => ({
+        ...row,
+        subtotal: Number(row.subtotal),
+        desconto: Number(row.desconto),
+        taxa_servico: Number(row.taxa_servico),
+        total: Number(row.total),
+        itens: row.itens.map((item) => ({ ...item, subtotal: Number(item.subtotal) })),
+        pagamentos: row.pagamentos.map((payment) => ({ ...payment, valor: Number(payment.valor) }))
+    }));
+    const paidSubtotalCents = partials.reduce((sum, row) => sum + Math.round(row.subtotal * 100), 0);
+    const paidTotalCents = partials.reduce((sum, row) => sum + Math.round(row.total * 100), 0);
     return {
         mesa: mesaResult.rows[0],
         itens: items,
         subtotal_entregue: dueCents / 100,
         total: dueCents / 100,
+        subtotal_aberto: openCents / 100,
+        // Valor cheio da conta: o que já foi pago em partes + o que falta.
+        consumo_total: (paidSubtotalCents + openCents) / 100,
+        pagamentos_parciais: partials,
+        total_pago_parcial: paidTotalCents / 100,
+        taxa_servico_percentual: SERVICE_FEE_PERCENT,
         itens_bloqueando_fechamento: blockers,
         pode_fechar: blockers === 0
     };
@@ -130,13 +182,26 @@ export async function getCashReport(query, { includeWaiters }) {
     const { period, start, end } = await resolveReportRange(
         typeof query === "string" ? { data: query } : query ?? {}
     );
-    const dayFilter = "($1::date IS NULL OR h.criado_em >= $1::date) "
-        + "AND ($2::date IS NULL OR h.criado_em < $2::date + INTERVAL '1 day')";
+    // Só entram contas quitadas por completo; a data é a da quitação. Os pagamentos
+    // parciais de uma mesma conta aparecem juntos, como um único fechamento.
+    const dayFilter = "h.concluido_em IS NOT NULL "
+        + "AND ($1::date IS NULL OR h.concluido_em >= $1::date) "
+        + "AND ($2::date IS NULL OR h.concluido_em < $2::date + INTERVAL '1 day')";
     const params = [start, end];
     const [historyResult, cashResult, paymentTotals] = await Promise.all([
         database.query(`
-            SELECT h.id, h.numero_mesa_snapshot AS mesa_numero,
-                   h.subtotal_bruto AS subtotal, h.desconto, h.total, h.criado_em,
+            WITH contas AS (
+                SELECT h.conta_id AS id, MAX(h.numero_mesa_snapshot) AS mesa_numero,
+                       SUM(h.subtotal_bruto) AS subtotal, SUM(h.desconto) AS desconto,
+                       SUM(h.taxa_servico) AS taxa_servico, SUM(h.total) AS total,
+                       MAX(h.concluido_em) AS criado_em, COUNT(*)::int AS partes,
+                       array_agg(h.id) AS historico_ids
+                FROM historico_pedidos h
+                WHERE ${dayFilter}
+                GROUP BY h.conta_id
+            )
+            SELECT c.id, c.mesa_numero, c.subtotal, c.desconto, c.taxa_servico, c.total,
+                   c.criado_em, c.partes,
                    COALESCE((
                        SELECT json_agg(json_build_object(
                            'forma_pagamento', pd.forma_pagamento,
@@ -145,18 +210,17 @@ export async function getCashReport(query, { includeWaiters }) {
                            'troco', pd.troco
                        ) ORDER BY pd.id)
                        FROM pagamentos_declarados pd
-                       WHERE pd.historico_id = h.id
+                       WHERE pd.historico_id = ANY(c.historico_ids)
                    ), '[]'::json) AS pagamentos,
                    COALESCE((
                        SELECT json_agg(DISTINCT p.garcom_nickname ORDER BY p.garcom_nickname)
                        FROM historico_itens hi
                        JOIN pedido_itens pi ON pi.id = hi.pedido_item_id
                        JOIN pedidos p ON p.id = pi.pedido_id
-                       WHERE hi.historico_id = h.id
+                       WHERE hi.historico_id = ANY(c.historico_ids)
                    ), '[]'::json) AS garcons
-            FROM historico_pedidos h
-            WHERE ${dayFilter}
-            ORDER BY h.criado_em DESC, h.id DESC
+            FROM contas c
+            ORDER BY c.criado_em DESC, c.id DESC
         `, params),
         database.query(`
             SELECT COALESCE(SUM(valor), 0)::numeric(12, 2) AS total_dinheiro
@@ -172,6 +236,7 @@ export async function getCashReport(query, { includeWaiters }) {
             GROUP BY pd.forma_pagamento ORDER BY pd.forma_pagamento
         `, params)
     ]);
+    const sumCents = (field) => historyResult.rows.reduce((sum, row) => sum + Math.round(Number(row[field]) * 100), 0) / 100;
     return {
         periodo: period,
         data: period === "dia" ? start : null,
@@ -179,7 +244,11 @@ export async function getCashReport(query, { includeWaiters }) {
         fim: end,
         quantidade_fechamentos: historyResult.rows.length,
         total_dinheiro: Number(cashResult.rows[0].total_dinheiro),
-        total_geral: historyResult.rows.reduce((sum, row) => sum + Number(row.total), 0),
+        total_geral: sumCents("total"),
+        total_subtotal: sumCents("subtotal"),
+        total_desconto: sumCents("desconto"),
+        total_taxa_servico: sumCents("taxa_servico"),
+        contas_com_taxa_servico: historyResult.rows.filter((row) => Number(row.taxa_servico) > 0).length,
         totais_por_forma: paymentTotals.rows.map((row) => ({
             forma_pagamento: row.forma_pagamento,
             total: Number(row.total)
@@ -188,11 +257,19 @@ export async function getCashReport(query, { includeWaiters }) {
             ...row,
             subtotal: Number(row.subtotal),
             desconto: Number(row.desconto),
+            taxa_servico: Number(row.taxa_servico),
             total: Number(row.total),
             pagamentos: row.pagamentos,
             garcons: includeWaiters ? row.garcons : []
         }))
     };
+}
+
+/** "Cobrar 10%": `true`/`false` (ausente = não cobra). */
+function parseServiceFeeFlag(value) {
+    if (value === undefined || value === null || value === false || value === "false") return false;
+    if (value === true || value === "true") return true;
+    throw httpError("taxa_servico deve ser verdadeiro ou falso", 400);
 }
 
 function normalizePayments(rawPayments) {
@@ -268,11 +345,14 @@ function parseSelection(requestedItemIds, requestedQuantities) {
 export async function closeAccount({ body, idempotencyKey: rawKey }) {
     const mesaId = parsePositiveInteger(body?.mesa_id, "mesa_id");
     const discountCents = parseCurrencyCents(body?.desconto ?? 0, "Desconto");
+    const chargeServiceFee = parseServiceFeeFlag(body?.taxa_servico);
     const payments = normalizePayments(body?.pagamentos);
     const { itemIds, quantitiesByItem } = parseSelection(body?.item_ids, body?.item_quantities);
     const idempotencyKey = requireIdempotencyKey(rawKey);
 
-    const closeIdentity = { mesa_id: mesaId, desconto_centavos: discountCents, pagamentos: payments };
+    const closeIdentity = {
+        mesa_id: mesaId, desconto_centavos: discountCents, taxa_servico: chargeServiceFee, pagamentos: payments
+    };
     if (itemIds) closeIdentity.item_ids = itemIds;
     if (quantitiesByItem.size) closeIdentity.item_quantities = [...quantitiesByItem.entries()];
     const fingerprint = createHash("sha256").update(JSON.stringify(closeIdentity)).digest("hex");
@@ -339,17 +419,19 @@ export async function closeAccount({ body, idempotencyKey: rawKey }) {
         const unitCents = (item) => parseCurrencyCents(String(item.preco_unitario_snapshot), "Preço registrado", { allowZero: false });
         const subtotalCents = toClose.reduce((sum, item) => sum + unitCents(item) * item.quantidade_fechamento, 0);
         if (discountCents > subtotalCents) throw httpError("O desconto não pode exceder o subtotal", 400);
-        const totalCents = subtotalCents - discountCents;
+        const feeCents = chargeServiceFee ? serviceFeeCents(subtotalCents - discountCents) : 0;
+        const totalCents = subtotalCents - discountCents + feeCents;
         const paidCents = payments.reduce((sum, payment) => sum + payment.valor_centavos, 0);
         if ((totalCents > 0 && payments.length === 0) || paidCents !== totalCents) {
             throw httpError("A soma dos pagamentos deve ser exatamente igual ao total devido", 400);
         }
 
         const history = (await client.query(`
-            INSERT INTO historico_pedidos (mesa_id, numero_mesa_snapshot, subtotal_bruto, desconto, total)
-            VALUES ($1, $2, $3, $4, $5)
+            INSERT INTO historico_pedidos (mesa_id, numero_mesa_snapshot, subtotal_bruto, desconto, taxa_servico, total)
+            VALUES ($1, $2, $3, $4, $5, $6)
             RETURNING *
-        `, [mesaId, mesa.numero, formatMoney(subtotalCents), formatMoney(discountCents), formatMoney(totalCents)])).rows[0];
+        `, [mesaId, mesa.numero, formatMoney(subtotalCents), formatMoney(discountCents), formatMoney(feeCents),
+            formatMoney(totalCents)])).rows[0];
         for (const item of toClose) {
             const cents = unitCents(item);
             await client.query(`
@@ -383,9 +465,14 @@ export async function closeAccount({ body, idempotencyKey: rawKey }) {
         await setMesaStatusFromOpenOrders(client, mesaId);
         const hasRemainingItems = await hasOpenItems(client, mesaId);
         const resultBody = {
-            message: hasRemainingItems ? "Pagamento parcial registrado; a conta continua aberta" : "Conta fechada com sucesso",
+            message: hasRemainingItems
+                ? "Pagamento parcial registrado; a conta continua aberta e só entra no relatório quando for quitada"
+                : "Conta fechada com sucesso",
             closed: !hasRemainingItems,
             historico: history,
+            subtotal: subtotalCents / 100,
+            desconto: discountCents / 100,
+            taxa_servico: feeCents / 100,
             total: totalCents / 100,
             pagamentos: payments.map((payment) => ({
                 forma_pagamento: payment.forma_pagamento,

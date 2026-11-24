@@ -8,7 +8,9 @@ const state = {
   selectedItemIds: null,
   selectedItemQuantities: new Map(),
   selectionPausedUntil: 0,
-  selectionVersion: 0
+  selectionVersion: 0,
+  // Cliente paga os 10%? Volta a "sim" a cada conta aberta.
+  chargeFee: true
 };
 const STATUS_LABELS = {
   pendente: 'Pendente',
@@ -130,6 +132,9 @@ async function loadCashReport() {
     byId('cashReceived').textContent = money(report.total_dinheiro);
     byId('reportGeneralTotal').textContent = money(report.total_geral);
     byId('reportGeneralLabel').textContent = period === 'dia' ? 'Total geral do dia' : 'Total geral do período';
+    byId('reportServiceFee').textContent = money(report.total_taxa_servico || 0);
+    byId('reportServiceFeeLabel').textContent = `Taxa de serviço (10%) ${period === 'dia' ? 'do dia' : 'do período'}`
+      + ` · ${Number(report.contas_com_taxa_servico || 0)} de ${Number(report.quantidade_fechamentos || 0)} contas pagaram`;
     byId('reportDateLabel').textContent = reportTitle(report);
     byId('paymentTotals').innerHTML = (report.totais_por_forma || []).map((entry) => `
       <div class="payment-total">${escapeHtml(PAYMENT_LABELS[entry.forma_pagamento] || entry.forma_pagamento)}: ${money(entry.total)}</div>
@@ -146,11 +151,11 @@ async function loadCashReport() {
         return `
           <article class="closed-account">
             <div class="closed-account-heading">
-              <strong>Mesa ${escapeHtml(account.mesa_numero)} · Fechamento #${escapeHtml(account.id)}</strong>
+              <strong>Mesa ${escapeHtml(account.mesa_numero)} · Fechamento #${escapeHtml(account.id)}${Number(account.partes) > 1 ? ` · paga em ${Number(account.partes)} partes` : ''}</strong>
               <span>${escapeHtml(new Date(account.criado_em).toLocaleString('pt-BR'))}</span>
             </div>
             <div class="closed-account-meta">Garçom: ${escapeHtml(garcons)}</div>
-            <div class="closed-account-meta">Subtotal ${money(account.subtotal)} · Desconto ${money(account.desconto)}</div>
+            <div class="closed-account-meta">Subtotal ${money(account.subtotal)} · Desconto ${money(account.desconto)} · 10% ${Number(account.taxa_servico) > 0 ? money(account.taxa_servico) : 'não pago'}</div>
             <div class="closed-account-meta">Pagamentos: ${payments || 'Sem pagamentos'}</div>
             <strong class="closed-account-total">Total ${money(account.total)}</strong>
           </article>
@@ -187,6 +192,17 @@ function paymentSummaryLines(report, { detailCards = false } = {}) {
   }
   lines.push({ rotulo: 'Pix', valor: money(totals.pix || 0) });
   return lines;
+}
+
+/** Fecha os relatórios impressos com o total arrecadado nos 10%. */
+function serviceFeeSection(report) {
+  return {
+    titulo: 'Taxa de serviço (10%)',
+    linhas: [
+      { rotulo: 'Contas que pagaram', valor: `${Number(report.contas_com_taxa_servico || 0)} de ${Number(report.quantidade_fechamentos || 0)}` },
+      { rotulo: 'TOTAL 10%', valor: money(report.total_taxa_servico || 0), destaque: true }
+    ]
+  };
 }
 
 function contasCountText(count) {
@@ -277,6 +293,7 @@ async function printPeriodReport() {
         return { rotulo: `${when} · Mesa ${account.mesa_numero}`, valor: money(account.total) };
       })
     });
+    secoes.push(serviceFeeSection(report));
     window.ReceiptPrinter.writeReport(janela, {
       titulo: 'Relatório de caixa',
       periodo: reportPeriodText(report),
@@ -311,7 +328,8 @@ async function printDaySummary() {
             { rotulo: 'TOTAL', valor: money(report.total_geral), destaque: true }
           ]
         },
-        { titulo: 'Valor por mesa', linhas: perTableLines(report) }
+        { titulo: 'Valor por mesa', linhas: perTableLines(report) },
+        serviceFeeSection(report)
       ]
     });
   } catch (error) {
@@ -328,7 +346,7 @@ function renderAccounts() {
   }
   host.innerHTML = state.accounts.map((account) => `
     <button type="button" class="account ${Number(account.mesa_id) === Number(state.selectedId) ? 'selected' : ''}" data-account-id="${Number(account.mesa_id)}">
-      <span><strong>Mesa ${escapeHtml(account.mesa_numero)}</strong><small>${Number(account.itens)} itens · ${Number(account.itens_bloqueando_fechamento)} aguardando entrega</small></span>
+      <span><strong>Mesa ${escapeHtml(account.mesa_numero)}</strong><small>${Number(account.itens)} itens · ${Number(account.itens_bloqueando_fechamento)} aguardando entrega${Number(account.total_pago_parcial) > 0 ? ` · já pago ${money(account.total_pago_parcial)}` : ''}</small></span>
       <span class="amount">${money(account.total)}</span>
     </button>
   `).join('');
@@ -345,11 +363,13 @@ async function loadDetail(mesaId) {
     }
     if (selectionVersion !== state.selectionVersion) return;
     state.detail = await response.json();
+    if (!sameAccount) state.chargeFee = true;
     state.selectedId = Number(mesaId);
     const savedClose = sessionStorage.getItem(`pending-close:${state.selectedId}`);
     if (savedClose) {
       try {
         state.pendingClose = JSON.parse(savedClose);
+        state.chargeFee = state.pendingClose.body.taxa_servico === true;
         state.pendingClose.body.pagamentos = (state.pendingClose.body.pagamentos || []).map((payment) =>
           payment.forma_pagamento === 'dinheiro' && payment.valor_recebido === undefined
             ? { ...payment, valor_recebido: payment.valor }
@@ -434,9 +454,11 @@ function renderDetail() {
           </div>
         `).join('')}</div>
         <div id="selectionNotice" class="notice error" hidden></div>
-        <div class="total"><span>Total selecionado</span><span id="selectedTotal">${money(selectedItemsTotal())}</span></div>
+        ${accountSummaryHtml(detail)}
       </section>
       <section class="detail-payment" aria-label="Pagamento">
+        ${window.Bill.feeSwitchHtml('serviceFee', state.chargeFee, locked)}
+        <div id="billLines">${billLinesHtml()}</div>
         <div id="cashierAccountSplit"></div>
         <form id="closeForm">
           <label>Pagamentos declarados</label>
@@ -451,7 +473,11 @@ function renderDetail() {
       </section>
     </div>
   `;
-  window.renderAccountSplitCalculator(selectedItemsTotal(), 'cashierAccountSplit');
+  window.renderAccountSplitCalculator(selectedBill().totalCents / 100, 'cashierAccountSplit');
+  byId('serviceFee').addEventListener('change', (event) => {
+    state.chargeFee = event.currentTarget.checked;
+    updateSelectionDisplay();
+  });
   byId('selectAllItems').addEventListener('change', (event) => {
     state.selectionPausedUntil = Date.now() + 15000;
     state.selectionVersion += 1;
@@ -605,10 +631,13 @@ async function printAccount() {
     message(`A impressão não foi registrada: ${error.message}`, 'error');
     return;
   }
+  const bill = selectedBill();
   window.ReceiptPrinter.write(janela, {
     mesaNumero: mesa.numero,
     itens,
-    desconto: (paymentCents(byId('discount')?.value || '0') ?? 0) / 100
+    desconto: bill.discountCents / 100,
+    taxaServico: bill.feeCents / 100,
+    jaPago: Number(state.detail.total_pago_parcial) || 0
   });
 }
 
@@ -643,6 +672,38 @@ function selectedItemsTotal() {
   return window.calculateSelectedSubtotalCents(items, selected) / 100;
 }
 
+/** Conta da seleção atual: subtotal, desconto, 10% (se ligado) e total a pagar, em centavos. */
+function selectedBill() {
+  return window.Bill.compute({
+    subtotalCents: Math.round(selectedItemsTotal() * 100),
+    discountCents: paymentCents(byId('discount')?.value || '0') || 0,
+    chargeFee: state.chargeFee
+  });
+}
+
+function billLinesHtml() {
+  const bill = selectedBill();
+  return window.Bill.linesHtml([
+    { label: 'Subtotal selecionado', cents: bill.subtotalCents },
+    ...(bill.discountCents ? [{ label: 'Desconto', cents: bill.discountCents, prefix: '−', kind: 'muted' }] : []),
+    { label: state.chargeFee ? `Serviço (${window.Bill.FEE_PERCENT}%)` : `Serviço (${window.Bill.FEE_PERCENT}%) · não cobrado`, cents: bill.feeCents, kind: 'muted' },
+    { label: 'Total a pagar', cents: bill.totalCents, kind: 'total' }
+  ]);
+}
+
+/** Valor cheio da conta e o que já foi pago em partes. */
+function accountSummaryHtml(detail) {
+  const paidCents = Math.round(Number(detail.total_pago_parcial || 0) * 100);
+  if (!paidCents) return '';
+  return `
+    ${window.Bill.partialsHtml(detail.pagamentos_parciais)}
+    ${window.Bill.linesHtml([
+      { label: 'Consumo total da mesa', cents: Math.round(Number(detail.consumo_total) * 100) },
+      { label: 'Já pago', cents: paidCents, kind: 'paid', prefix: '−' },
+      { label: 'Restante (sem 10%)', cents: Math.round(Number(detail.subtotal_aberto) * 100), kind: 'total' }
+    ])}`;
+}
+
 function selectionCanClose() {
   const selected = (state.detail?.itens || []).filter((item) =>
     (state.selectedItemQuantities.get(Number(item.pedido_item_id)) || 0) > 0);
@@ -669,8 +730,7 @@ function updateSelectionDisplay() {
       const row = autoRow;
       const amount = row.querySelector('[data-payment-amount]');
       const received = row.querySelector('[data-cash-received]');
-      const discountCents = paymentCents(byId('discount').value) || 0;
-      const dueCents = Math.max(0, Math.round(selectedItemsTotal() * 100) - discountCents - otherPaymentsCents);
+      const dueCents = Math.max(0, selectedBill().totalCents - otherPaymentsCents);
       if (row.querySelector('[data-payment-method]').value === 'dinheiro' && !received.dataset.manualEdited) {
         received.value = (dueCents / 100).toFixed(2).replace('.', ',');
       }
@@ -706,11 +766,10 @@ function updateSelectionDisplay() {
   const discountInput = byId('discount');
   discountInput.setCustomValidity(discountInput.value.trim() !== '' && paymentCents(discountInput.value) === null
     ? 'Informe um desconto válido.' : '');
-  const total = byId('selectedTotal');
   const submit = byId('closeForm')?.querySelector('[type="submit"]');
   const notice = byId('selectionNotice');
-  if (total) total.textContent = money(selectedItemsTotal());
-  window.updateAccountSplitCalculator('cashierAccountSplit', selectedItemsTotal());
+  if (byId('billLines')) byId('billLines').innerHTML = billLinesHtml();
+  window.updateAccountSplitCalculator('cashierAccountSplit', selectedBill().totalCents / 100);
   if (submit) submit.disabled = state.closing || !selectionCanClose();
   if (notice) {
     const blockedCount = (state.detail?.itens || []).filter((item) =>
@@ -759,7 +818,8 @@ function readCloseBody() {
     item_quantities: Object.fromEntries([...state.selectedItemQuantities]
       .filter(([, quantity]) => quantity > 0).map(([id, quantity]) => [id, quantity])),
     pagamentos: payments,
-    desconto: (paymentCents(byId('discount').value) ?? 0) / 100
+    desconto: (paymentCents(byId('discount').value) ?? 0) / 100,
+    taxa_servico: state.chargeFee
   };
 }
 
@@ -784,6 +844,7 @@ async function performClose(submission) {
       itens: receiptItems(new Map(Object.entries(submission.body.item_quantities || {})
         .map(([id, quantity]) => [Number(id), Number(quantity)]))),
       desconto: Number(submission.body.desconto) || 0,
+      taxaServico: Number(result.taxa_servico) || 0,
       pagamentos: (result.pagamentos || []).map((payment) => ({
         rotulo: PAYMENT_LABELS[payment.forma_pagamento] || payment.forma_pagamento,
         valor: payment.valor,

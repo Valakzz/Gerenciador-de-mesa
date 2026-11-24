@@ -1,5 +1,7 @@
 (function () {
   const refreshers = new Map();
+  // Se o usuário abriu a divisão, ela continua aberta quando o painel é redesenhado.
+  const openSplits = new Set();
 
   function calculateAccountShares(totalCents, people) {
     if (!Number.isSafeInteger(totalCents) || totalCents < 0
@@ -37,10 +39,16 @@
     const host = document.getElementById(elementId);
     if (!host || !Number.isSafeInteger(totalCents) || totalCents < 0) return;
 
+    const open = openSplits.has(elementId);
     host.innerHTML = `
-      <section class="account-split" aria-label="Dividir conta">
-        <h3>Dividir valor por pessoa</h3>
-        <div class="account-split-total">Total da conta: <strong>${formatMoney(totalCents / 100)}</strong></div>
+      <section class="account-split${open ? ' is-open' : ''}" aria-label="Dividir conta">
+        <label class="ui-switch">
+          <input type="checkbox" role="switch" data-split-toggle ${open ? 'checked' : ''}>
+          <span class="ui-switch-track" aria-hidden="true"></span>
+          <span>Dividir valor por pessoa</span>
+        </label>
+        <div class="account-split-body" ${open ? '' : 'hidden'}>
+        <div class="account-split-total">Total da conta: <strong data-split-total>${formatMoney(totalCents / 100)}</strong></div>
         <fieldset>
           <legend>Quantidade de pessoas</legend>
           <div class="account-split-options">
@@ -50,15 +58,24 @@
           </div>
         </fieldset>
         <div class="account-split-result" aria-live="polite"></div>
+        </div>
       </section>
     `;
 
     const result = host.querySelector('.account-split-result');
+    const toggle = host.querySelector('[data-split-toggle]');
+    toggle.addEventListener('change', () => {
+      if (toggle.checked) openSplits.add(elementId);
+      else openSplits.delete(elementId);
+      host.querySelector('.account-split').classList.toggle('is-open', toggle.checked);
+      host.querySelector('.account-split-body').hidden = !toggle.checked;
+    });
     const radios = [...host.querySelectorAll('input[type="radio"]')];
     const update = (people) => {
       const currentTotal = Math.round(Number(host.dataset.total || totalCents / 100) * 100);
       if (!Number.isSafeInteger(currentTotal) || currentTotal < 0) return;
       const shares = calculateAccountShares(currentTotal, people);
+      host.querySelector('[data-split-total]').textContent = formatMoney(currentTotal / 100);
       result.innerHTML = `
         <strong>${people} ${people === 1 ? 'pessoa' : 'pessoas'} · ${formatMoney(currentTotal / 100)} no total</strong>
         <ul>${shares.map((cents, index) =>

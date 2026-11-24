@@ -27,12 +27,23 @@ export async function hasOpenItems(queryable, mesaId) {
     return result.rows[0].ocupada;
 }
 
-/** Recalcula o status da mesa a partir dos itens em aberto e limpa a impressão se ela ficar livre. */
+/**
+ * Recalcula o status da mesa a partir dos itens em aberto. Se ela ficar livre,
+ * limpa a impressão e conclui a conta: os pagamentos parciais pendentes passam
+ * a contar no relatório do caixa, agrupados como uma conta só.
+ */
 export async function setMesaStatusFromOpenOrders(client, mesaId) {
     const status = (await hasOpenItems(client, mesaId)) ? "ocupada" : "livre";
     await client.query("UPDATE mesas SET status = $1 WHERE id = $2", [status, mesaId]);
     if (status === "livre") {
         await client.query("DELETE FROM mesa_impressoes WHERE mesa_id = $1", [mesaId]);
+        await client.query(`
+            UPDATE historico_pedidos h
+               SET concluido_em = CURRENT_TIMESTAMP, conta_id = pendentes.ultimo_id
+              FROM (SELECT MAX(id) AS ultimo_id FROM historico_pedidos
+                    WHERE mesa_id = $1 AND concluido_em IS NULL) pendentes
+             WHERE h.mesa_id = $1 AND h.concluido_em IS NULL
+        `, [mesaId]);
     }
     return status;
 }

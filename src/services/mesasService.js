@@ -45,6 +45,11 @@ export async function listMesas() {
         SELECT m.*,
                COALESCE(a.item_count, 0) AS itens_abertos,
                COALESCE(a.total, 0)::numeric(12, 2) AS total_aberto,
+               -- Pagamentos parciais da conta atual (ainda não quitada).
+               COALESCE((
+                   SELECT SUM(h.total) FROM historico_pedidos h
+                   WHERE h.mesa_id = m.id AND h.concluido_em IS NULL
+               ), 0)::numeric(12, 2) AS total_pago_parcial,
                a.ultimo_pedido,
                CASE WHEN a.ultimo_pedido IS NULL THEN NULL
                    ELSE FLOOR(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - a.ultimo_pedido)) / 60)::int
@@ -73,6 +78,7 @@ export async function listMesas() {
         mapa_y: row.mapa_y === null ? null : Number(row.mapa_y),
         itens_abertos: Number(row.itens_abertos),
         total_aberto: Number(row.total_aberto),
+        total_pago_parcial: Number(row.total_pago_parcial),
         minutos_sem_pedido: row.minutos_sem_pedido === null ? null : Number(row.minutos_sem_pedido)
     }));
 }

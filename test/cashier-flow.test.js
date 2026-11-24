@@ -238,10 +238,10 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
     body: JSON.stringify({ item_ids: [Number(partialFood.id)] })
   });
   assert.equal(forbiddenPrint.response.status, 403);
+  // Pagamento parcial só entra no relatório quando a mesa quitar tudo.
   const partialReport = await app.json("/caixa/relatorio", { role: "admin" });
-  assert.ok(partialReport.body.fechamentos.some((entry) =>
-    Number(entry.id) === Number(partialClose.body.historico.id) && entry.garcons.includes("Nina")
-  ));
+  assert.ok(!partialReport.body.fechamentos.some((entry) =>
+    Number(entry.id) === Number(partialClose.body.historico.id)));
   const remainingDetail = await app.json(`/caixa/contas/${app.mesa.id}`, { role: "admin" });
   assert.equal(remainingDetail.body.itens.length, 1);
   assert.equal(Number(remainingDetail.body.itens[0].pedido_item_id), Number(partialFood.id));
@@ -317,6 +317,14 @@ test("PostgreSQL + web API: pagamentos divididos, fechamento atômico e cancelam
   assert.equal(finalPartialClose.body.closed, true);
   const finalTable = await app.database.query("SELECT status FROM mesas WHERE id = $1", [app.mesa.id]);
   assert.equal(finalTable.rows[0].status, "livre");
+  const groupedReport = await app.json("/caixa/relatorio", { role: "admin" });
+  const groupedAccount = groupedReport.body.fechamentos.find((entry) =>
+    Number(entry.id) === Number(finalPartialClose.body.historico.id));
+  assert.ok(groupedAccount, "a conta paga em partes aparece uma vez, com o id do último fechamento");
+  assert.equal(groupedAccount.partes, 3);
+  assert.equal(groupedAccount.total, 42.75);
+  assert.equal(groupedAccount.pagamentos.length, 3);
+  assert.ok(groupedAccount.garcons.includes("Nina"));
 
   const canceledOrder = await app.json("/pedidos", {
     role: "garcom",

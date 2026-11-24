@@ -15,6 +15,11 @@ let versaoSelecaoImpressao = 0;
 // Grupos de produto que o usuário expandiu no painel (começam recolhidos);
 // guardado para que a atualização automática não feche o que está aberto.
 let gruposExpandidos = new Set();
+// Caixa "Transferir itens" aberta no painel (sobrevive à atualização automática).
+let transferenciaAberta = false;
+let transferindoItens = false;
+// Quantas unidades de cada produto agrupado vão para a outra mesa (começa tudo em 0).
+let selecaoTransferencia = new Map();
 
 function pausarAtualizacaoAposSelecao() {
     pausaAtualizacaoSelecaoAte = Date.now() + 15000;
@@ -215,6 +220,7 @@ function criarMesaHTML(mesa, grid) {
     novaMesa.dataset.fechamentoParcial = String(Boolean(mesa.fechamento_parcial));
     novaMesa.dataset.itens = Number(mesa.itens_abertos || 0);
     novaMesa.dataset.total = Number(mesa.total_aberto || 0);
+    novaMesa.dataset.pagoParcial = Number(mesa.total_pago_parcial || 0);
     novaMesa.pedidos = [];
     desenharCartaoMesa(novaMesa);
     novaMesa.addEventListener('click', () => selecionarMesaPeloUsuario(novaMesa));
@@ -270,6 +276,8 @@ async function abrirMesa(section) {
         mesaIdDaSelecaoImpressao = mesaIdAtual;
         pedidosDesmarcadosParaImpressao = new Set();
         gruposExpandidos = new Set();
+        transferenciaAberta = false;
+        selecaoTransferencia = new Map();
     }
     mesaSelecionada = section;
     marcarMesaSelecionada(mesaIdAtual);
@@ -302,6 +310,16 @@ async function abrirMesa(section) {
     } catch (error) {
         console.error('Erro ao carregar pedidos:', error);
         section.pedidos = section.pedidos || [];
+    }
+    // Pagamentos parciais já feitos nesta conta (valor y dos itens x).
+    section.contaParcial = null;
+    if (Number(section.dataset.pagoParcial) > 0 && section.pedidos.length) {
+        try {
+            const resposta = await window.apiFetch(`${API_BASE_URL}/caixa/contas/${Number(section.dataset.id)}`);
+            if (resposta.ok) section.contaParcial = await resposta.json();
+        } catch (error) {
+            console.error('Erro ao carregar pagamentos parciais:', error);
+        }
     }
     if (versaoSelecao !== versaoSelecaoImpressao) return;
 
@@ -386,14 +404,25 @@ async function abrirMesa(section) {
             </div>
 
             <div class="lista-pedidos">
-                <h3>📝 Pedidos</h3>
+                <div class="lista-pedidos-topo">
+                    <h3>📝 Pedidos</h3>
+                    ${section.pedidos?.length ? `<button class="btn-transferir" type="button" data-action="abrir-transferencia" aria-expanded="${transferenciaAberta}" title="Transferir os itens selecionados para outra mesa">⇆ Transferir</button>` : ''}
+                </div>
+                ${section.pedidos?.length && transferenciaAberta ? caixaTransferenciaHtml(section) : ''}
                 ${section.pedidos?.length ? `<label class="selecionar-todos-itens"><input id="selecionarTodosPedidos" type="checkbox" ${pedidosDesmarcadosParaImpressao.size === 0 ? 'checked' : ''}> Selecionar todos</label>` : ''}
                 ${listaPedidos}
             </div>
 
-            <div class="painel-total">
-                <span class="total-label">Total</span>
-                <span class="total-valor">${formatMoney(total)}</span>
+            <div class="painel-conta">
+                ${resumoParcialHtml(section.contaParcial)}
+                <div class="bill-lines">
+                    <div class="bill-line"><span>${section.contaParcial ? 'Restante' : 'Subtotal'}</span><strong data-conta="subtotal">${formatMoney(total)}</strong></div>
+                    <div class="bill-line is-muted"><span>Serviço (${window.Bill.FEE_PERCENT}%)</span><strong data-conta="taxa">${formatMoney(window.Bill.feeCents(Math.round(total * 100)) / 100)}</strong></div>
+                </div>
+                <div class="painel-total">
+                    <span class="total-label">Total</span>
+                    <span class="total-valor">${formatMoney(window.Bill.compute({ subtotalCents: Math.round(total * 100), chargeFee: true }).totalCents / 100)}</span>
+                </div>
             </div>
 
             <div class="painel-acoes">
@@ -462,6 +491,7 @@ async function abrirMesa(section) {
         });
     }
 
+    ligarCaixaTransferencia(painel, section);
     atualizarStatusMesa(section);
 }
 
@@ -484,11 +514,202 @@ function atualizarEstadoSelecao(painel) {
 function atualizarTotalSelecionado(painel, pedidos) {
     const idsSelecionados = new Set([...painel.querySelectorAll('[data-pedido-selecao]:checked')]
         .map((checkbox) => Number(checkbox.dataset.pedidoSelecao)));
-    const total = pedidos.reduce((sum, pedido) => idsSelecionados.has(Number(pedido.pedido_id))
-        ? sum + pedido.preco * pedido.quantidade
+    const subtotalCentavos = pedidos.reduce((sum, pedido) => idsSelecionados.has(Number(pedido.pedido_id))
+        ? sum + Math.round(pedido.preco * 100) * pedido.quantidade
         : sum, 0);
+    const conta = window.Bill.compute({ subtotalCents: subtotalCentavos, chargeFee: true });
+    const subtotalEl = painel.querySelector('[data-conta="subtotal"]');
+    const taxaEl = painel.querySelector('[data-conta="taxa"]');
     const totalEl = painel.querySelector('.painel-total .total-valor');
-    if (totalEl) totalEl.textContent = formatMoney(total);
+    if (subtotalEl) subtotalEl.textContent = formatMoney(conta.subtotalCents / 100);
+    if (taxaEl) taxaEl.textContent = formatMoney(conta.feeCents / 100);
+    if (totalEl) totalEl.textContent = formatMoney(conta.totalCents / 100);
+}
+
+/** "Já pago R$ y" (recolhido), com os itens de cada pagamento parcial ao abrir. */
+function resumoParcialHtml(conta) {
+    if (!conta || !Number(conta.total_pago_parcial)) return '';
+    const pagamentos = conta.pagamentos_parciais || [];
+    return `
+        <details class="painel-parcial">
+            <summary>
+                <span>Consumo total ${formatMoney(conta.consumo_total)}</span>
+                <strong>Já pago ${formatMoney(conta.total_pago_parcial)}</strong>
+            </summary>
+            ${window.Bill.partialsHtml(pagamentos)}
+        </details>`;
+}
+
+// ===== TRANSFERIR ITENS PARA OUTRA MESA =====
+/** Itens da mesa agrupados como no painel; cada grupo junta linhas iguais do banco. */
+function gruposParaTransferencia(section) {
+    const grupos = new Map();
+    for (const pedido of section.pedidos || []) {
+        const chave = JSON.stringify([pedido.nome, pedido.preco, pedido.observacao, pedido.status]);
+        if (!grupos.has(chave)) grupos.set(chave, { chave, nome: pedido.nome, observacao: pedido.observacao, preco: pedido.preco, linhas: [], total: 0 });
+        const grupo = grupos.get(chave);
+        grupo.linhas.push({ id: Number(pedido.pedido_id), quantidade: Number(pedido.quantidade) });
+        grupo.total += Number(pedido.quantidade);
+    }
+    // Descarta seleções de itens que não existem mais e limita ao que está em aberto.
+    for (const [chave, quantidade] of selecaoTransferencia) {
+        const grupo = grupos.get(chave);
+        if (!grupo || quantidade <= 0) selecaoTransferencia.delete(chave);
+        else selecaoTransferencia.set(chave, Math.min(quantidade, grupo.total));
+    }
+    return [...grupos.values()];
+}
+
+function caixaTransferenciaHtml(section) {
+    const mesaAtual = Number(section.dataset.id);
+    const destinoAnterior = document.getElementById('transferirDestino')?.value;
+    const opcoes = cartoesDeMesa()
+        .filter((cartao) => Number(cartao.dataset.id) !== mesaAtual)
+        .sort((a, b) => Number(a.dataset.numero) - Number(b.dataset.numero))
+        .map((cartao) => `<option value="${Number(cartao.dataset.id)}" ${cartao.dataset.id === destinoAnterior ? 'selected' : ''}>Mesa ${escaparHtml(cartao.dataset.numero)} · ${escaparHtml(rotuloEstadoMesa(cartao))}</option>`)
+        .join('');
+    if (!opcoes) {
+        return `<div class="transferir-box" role="group" aria-label="Transferir itens">
+            <small>Não há outra mesa ativa para receber os itens.</small>
+            <button class="btn-transferir-cancelar" type="button" data-action="cancelar-transferencia">Fechar</button>
+        </div>`;
+    }
+    const grupos = gruposParaTransferencia(section);
+    return `
+        <div class="transferir-box" role="group" aria-label="Transferir itens">
+            <strong class="transferir-titulo">Escolha os itens que vão mudar de mesa</strong>
+            <label class="transferir-todos"><input type="checkbox" data-transferir-todos> ⇆ Selecionar todos</label>
+            <div class="transferir-itens">${grupos.map((grupo) => {
+                const quantidade = selecaoTransferencia.get(grupo.chave) || 0;
+                return `
+                <div class="transferir-item${quantidade ? ' is-marcado' : ''}" data-transferir-grupo="${escaparHtml(grupo.chave)}" data-max="${grupo.total}">
+                    <label class="transferir-item-nome">
+                        <input type="checkbox" data-transferir-marcar ${quantidade ? 'checked' : ''} aria-label="Transferir ${escaparHtml(grupo.nome)}">
+                        <span>${escaparHtml(grupo.nome)}${grupo.observacao ? `<small>${escaparHtml(grupo.observacao)}</small>` : ''}</span>
+                    </label>
+                    <div class="transferir-qtd" ${grupo.total > 1 ? '' : 'hidden'}>
+                        <button type="button" data-transferir-delta="-1" aria-label="Menos uma unidade de ${escaparHtml(grupo.nome)}">−</button>
+                        <span data-transferir-qtd>${quantidade}</span><small>/${grupo.total}</small>
+                        <button type="button" data-transferir-delta="1" aria-label="Mais uma unidade de ${escaparHtml(grupo.nome)}">+</button>
+                    </div>
+                </div>`;
+            }).join('')}</div>
+            <label for="transferirDestino">Para a mesa</label>
+            <select id="transferirDestino">${opcoes}</select>
+            <div class="transferir-acoes">
+                <button class="btn-transferir-confirmar" type="button" data-action="confirmar-transferencia" disabled>⇆ Transferir</button>
+                <button class="btn-transferir-cancelar" type="button" data-action="cancelar-transferencia">Cancelar</button>
+            </div>
+            <small>Só as unidades ainda não pagas mudam de mesa.</small>
+        </div>`;
+}
+
+/** Atualiza contadores, caixinhas e o botão sem redesenhar o painel. */
+function atualizarCaixaTransferencia(caixa) {
+    let unidades = 0;
+    const linhas = [...caixa.querySelectorAll('[data-transferir-grupo]')];
+    for (const linha of linhas) {
+        const quantidade = selecaoTransferencia.get(linha.dataset.transferirGrupo) || 0;
+        unidades += quantidade;
+        linha.classList.toggle('is-marcado', quantidade > 0);
+        linha.querySelector('[data-transferir-marcar]').checked = quantidade > 0;
+        linha.querySelector('[data-transferir-qtd]').textContent = String(quantidade);
+    }
+    const todos = caixa.querySelector('[data-transferir-todos]');
+    const completos = linhas.filter((linha) => (selecaoTransferencia.get(linha.dataset.transferirGrupo) || 0) === Number(linha.dataset.max));
+    todos.checked = linhas.length > 0 && completos.length === linhas.length;
+    todos.indeterminate = unidades > 0 && !todos.checked;
+    const botao = caixa.querySelector('[data-action="confirmar-transferencia"]');
+    botao.disabled = transferindoItens || unidades === 0;
+    botao.textContent = unidades ? `⇆ Transferir ${unidades} ${unidades === 1 ? 'item' : 'itens'}` : '⇆ Transferir';
+}
+
+function ligarCaixaTransferencia(painel) {
+    const caixa = painel.querySelector('.transferir-box');
+    if (!caixa?.querySelector('[data-transferir-todos]')) return;
+    const definir = (linha, quantidade) => {
+        const limitada = Math.max(0, Math.min(Number(linha.dataset.max), quantidade));
+        if (limitada) selecaoTransferencia.set(linha.dataset.transferirGrupo, limitada);
+        else selecaoTransferencia.delete(linha.dataset.transferirGrupo);
+    };
+    caixa.addEventListener('change', (event) => {
+        pausarAtualizacaoAposSelecao();
+        if (event.target.matches('[data-transferir-todos]')) {
+            caixa.querySelectorAll('[data-transferir-grupo]').forEach((linha) =>
+                definir(linha, event.target.checked ? Number(linha.dataset.max) : 0));
+        } else if (event.target.matches('[data-transferir-marcar]')) {
+            const linha = event.target.closest('[data-transferir-grupo]');
+            definir(linha, event.target.checked ? Number(linha.dataset.max) : 0);
+        }
+        atualizarCaixaTransferencia(caixa);
+    });
+    caixa.addEventListener('click', (event) => {
+        const botao = event.target.closest('[data-transferir-delta]');
+        if (!botao) return;
+        pausarAtualizacaoAposSelecao();
+        const linha = botao.closest('[data-transferir-grupo]');
+        definir(linha, (selecaoTransferencia.get(linha.dataset.transferirGrupo) || 0) + Number(botao.dataset.transferirDelta));
+        atualizarCaixaTransferencia(caixa);
+    });
+    atualizarCaixaTransferencia(caixa);
+}
+
+function alternarTransferencia(aberta) {
+    if (!mesaSelecionada) return;
+    transferenciaAberta = aberta;
+    if (!aberta) selecaoTransferencia = new Map();
+    abrirMesa(mesaSelecionada);
+}
+
+async function confirmarTransferencia() {
+    if (!mesaSelecionada || transferindoItens) return;
+    const painel = document.getElementById('painel');
+    const destino = Number(painel.querySelector('#transferirDestino')?.value);
+    // Distribui a quantidade de cada produto pelas linhas do banco, na ordem em que foram pedidas.
+    const itemIds = [];
+    const itemQuantities = {};
+    let unidades = 0;
+    for (const grupo of gruposParaTransferencia(mesaSelecionada)) {
+        let restante = selecaoTransferencia.get(grupo.chave) || 0;
+        for (const linha of grupo.linhas) {
+            if (restante <= 0) break;
+            const quantidade = Math.min(restante, linha.quantidade);
+            itemIds.push(linha.id);
+            itemQuantities[linha.id] = quantidade;
+            restante -= quantidade;
+            unidades += quantidade;
+        }
+    }
+    if (!itemIds.length) {
+        alert('Marque os itens que vão para a outra mesa.');
+        return;
+    }
+    const cartaoDestino = cartaoDaMesa(destino);
+    if (!confirm(`Transferir ${unidades} ${unidades === 1 ? 'item' : 'itens'} da mesa ${mesaSelecionada.dataset.numero} para a mesa ${cartaoDestino?.dataset.numero ?? ''}?`)) return;
+    transferindoItens = true;
+    painel.querySelector('[data-action="confirmar-transferencia"]')?.setAttribute('disabled', '');
+    try {
+        const response = await window.apiFetch(`${API_BASE_URL}/mesas/${Number(mesaSelecionada.dataset.id)}/transferir`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mesa_destino_id: destino, item_ids: itemIds, item_quantities: itemQuantities })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || `Falha ao transferir (${response.status})`);
+        transferenciaAberta = false;
+        selecaoTransferencia = new Map();
+        pausaAtualizacaoSelecaoAte = 0; // a lista precisa recarregar já
+        showToast(result.message, 'success');
+        await carregarMesas();
+        const origem = document.querySelector(`#mesas [data-id="${Number(result.mesa_origem.id)}"]`);
+        if (origem) await abrirMesa(origem);
+    } catch (error) {
+        alert(`Não foi possível transferir: ${error.message}`);
+    } finally {
+        transferindoItens = false;
+        const caixa = painel.querySelector('.transferir-box');
+        if (caixa?.querySelector('[data-transferir-todos]')) atualizarCaixaTransferencia(caixa);
+    }
 }
 
 // ===== ATUALIZAR STATUS VISUAL DA MESA =====
@@ -930,13 +1151,17 @@ async function imprimirConta() {
         return;
     }
 
+    const subtotalCentavos = pedidosSelecionados.reduce((sum, pedido) =>
+        sum + Math.round(pedido.preco * 100) * pedido.quantidade, 0);
     window.ReceiptPrinter.write(janela, {
         mesaNumero: mesaSelecionada.dataset.numero,
         itens: pedidosSelecionados.map((pedido) => ({
             nome: pedido.nome,
             quantidade: pedido.quantidade,
             subtotal: pedido.preco * pedido.quantidade
-        }))
+        })),
+        taxaServico: window.Bill.feeCents(subtotalCentavos) / 100,
+        jaPago: Number(mesaSelecionada.contaParcial?.total_pago_parcial) || 0
     });
 }
 
@@ -962,6 +1187,9 @@ document.addEventListener('click', (event) => {
         case 'fechar-painel': fecharPainel(); break;
         case 'abrir-cardapio': abrirCardapio(); break;
         case 'imprimir-conta': imprimirConta(); break;
+        case 'abrir-transferencia': alternarTransferencia(!transferenciaAberta); break;
+        case 'cancelar-transferencia': alternarTransferencia(false); break;
+        case 'confirmar-transferencia': confirmarTransferencia(); break;
         case 'fechar-conta': fecharConta(); break;
         case 'voltar-mesa': if (mesaSelecionada) abrirMesa(mesaSelecionada); break;
         case 'trocar-vista': mostrarVistaMesas(alvo.dataset.vista); break;

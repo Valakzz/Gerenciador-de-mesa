@@ -54,3 +54,10 @@ export const cancelarItemPedido = handle("Não foi possível cancelar o item", a
         quantidade: request.body?.quantidade
     }));
 });
+
+export const transferirItens = handle("Não foi possível transferir os itens", async (request, response) => {
+    response.json(await pedidos.transferItems({
+        mesaId: parsePositiveInteger(request.params.id, "id"),
+        body: request.body
+    }));
+});

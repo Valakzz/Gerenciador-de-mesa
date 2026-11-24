@@ -11,8 +11,11 @@
   /**
    * @param {Window} janela
    * @param {{ mesaNumero: string|number, itens: {nome: string, quantidade: number, subtotal: number}[],
-   *           desconto?: number, pagamentos?: {rotulo: string, valor: number, troco?: number}[],
+   *           desconto?: number, taxaServico?: number, jaPago?: number,
+   *           pagamentos?: {rotulo: string, valor: number, troco?: number}[],
    *           atendente?: string }} dados
+   * `taxaServico`: valor dos 10% (omitido = não mostra a linha).
+   * `jaPago`: quanto a mesa já pagou antes, em pagamentos parciais.
    */
   function write(janela, dados) {
     const agora = new Date();
@@ -21,7 +24,9 @@
     const comanda = Math.floor(Math.random() * 1000).toString().padStart(4, '0');
     const subtotal = dados.itens.reduce((sum, item) => sum + Number(item.subtotal), 0);
     const desconto = Number(dados.desconto) || 0;
-    const total = Math.max(0, subtotal - desconto);
+    const taxaServico = Number(dados.taxaServico) || 0;
+    const total = Math.max(0, subtotal - desconto) + taxaServico;
+    const jaPago = Number(dados.jaPago) || 0;
     const itensHtml = dados.itens.map((item) => {
       const nome = item.nome.length > 28 ? `${item.nome.substring(0, 25)}...` : item.nome;
       return `
@@ -77,8 +82,10 @@
           ${itensHtml}
           <div class="totais">
             <div class="linha-total"><span class="label">Subtotal</span><span class="valor">${formatMoney(subtotal)}</span></div>
-            <div class="linha-total"><span class="label">Desconto</span><span class="valor">${formatMoney(desconto)}</span></div>
+            ${desconto > 0 ? `<div class="linha-total"><span class="label">Desconto</span><span class="valor">-${formatMoney(desconto)}</span></div>` : ''}
+            ${dados.taxaServico !== undefined ? `<div class="linha-total"><span class="label">Serviço (10%)</span><span class="valor">${taxaServico > 0 ? formatMoney(taxaServico) : 'não cobrado'}</span></div>` : ''}
             <div class="linha-total total-geral"><span class="label">TOTAL</span><span class="valor">${formatMoney(total)}</span></div>
+            ${jaPago > 0 ? `<div class="linha-total"><span class="label">Já pago antes</span><span class="valor">${formatMoney(jaPago)}</span></div>` : ''}
           </div>
           ${pagamentosHtml}
           <div class="codigo-barras">

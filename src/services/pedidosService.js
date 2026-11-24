@@ -14,6 +14,7 @@ import {
     finalizeOrderIfNoOpenItems,
     getTableAndLock,
     OPEN_QTY,
+    PAID_QTY,
     reserveIdempotencyKey,
     setMesaStatusFromOpenOrders,
     storeIdempotentResponse
@@ -404,6 +405,125 @@ export async function cancelOrderItem({ itemId, role, quantidade }) {
             item: updated.rows[0],
             quantidade_cancelada_agora: cancelQuantity,
             mesa_status: mesaStatus
+        };
+    });
+}
+
+/**
+ * Transfere itens em aberto de uma mesa para outra (ex.: o cliente mudou de mesa).
+ * Leva só as unidades ainda não pagas nem canceladas; o que já foi pago ou
+ * cancelado fica registrado na mesa de origem. O garçom e o horário do pedido
+ * são mantidos, e o estoque não muda (é o mesmo consumo).
+ */
+export async function transferItems({ mesaId, body }) {
+    const destinationId = parsePositiveInteger(body?.mesa_destino_id, "mesa_destino_id");
+    if (destinationId === mesaId) throw httpError("Escolha uma mesa de destino diferente da atual", 400);
+    const rawIds = body?.item_ids;
+    if (!Array.isArray(rawIds) || !rawIds.length || rawIds.length > 500) {
+        throw httpError("Selecione ao menos um item para transferir", 400);
+    }
+    const itemIds = rawIds.map((id) => parsePositiveInteger(id, "item_ids"));
+    if (new Set(itemIds).size !== itemIds.length) throw httpError("A lista de itens contém duplicatas", 400);
+    // Quantas unidades de cada linha levar (ausente = todas as unidades em aberto).
+    const rawQuantities = body?.item_quantities;
+    if (rawQuantities !== undefined && (!rawQuantities || typeof rawQuantities !== "object" || Array.isArray(rawQuantities))) {
+        throw httpError("Informe quantidades válidas para os itens", 400);
+    }
+    const requestedQuantities = new Map(Object.entries(rawQuantities || {}).map(([id, quantity]) =>
+        [parsePositiveInteger(id, "item_quantities"), parsePositiveInteger(quantity, "item_quantities")]));
+    if ([...requestedQuantities.keys()].some((id) => !itemIds.includes(id))) {
+        throw httpError("Há quantidades para itens que não foram selecionados", 400);
+    }
+
+    return withTransaction("transferência de itens", async (client) => {
+        // Trava as duas mesas sempre na mesma ordem, para evitar deadlock.
+        const tables = new Map();
+        for (const id of [mesaId, destinationId].sort((a, b) => a - b)) {
+            tables.set(id, await getTableAndLock(client, id));
+        }
+        const origin = tables.get(mesaId);
+        const destination = tables.get(destinationId);
+        if (!destination.ativa) throw httpError("A mesa de destino está desativada", 409);
+
+        const selected = await client.query(`
+            SELECT pi.id, pi.pedido_id, ${OPEN_QTY}::int AS quantidade_aberta
+            FROM pedido_itens pi JOIN pedidos p ON p.id = pi.pedido_id
+            WHERE p.mesa_id = $1 AND p.status = 'aberto'
+              AND pi.id = ANY($2::bigint[])
+              AND pi.status_preparo <> 'cancelado'
+              AND ${OPEN_QTY} > 0
+            ORDER BY pi.id
+            FOR UPDATE OF p, pi
+        `, [mesaId, itemIds]);
+        if (selected.rows.length !== itemIds.length) {
+            throw httpError("Um ou mais itens não estão mais em aberto nesta mesa. Atualize e tente novamente.", 409);
+        }
+        const selectedByOrder = new Map();
+        for (const row of selected.rows) {
+            const orderId = Number(row.pedido_id);
+            if (!selectedByOrder.has(orderId)) selectedByOrder.set(orderId, new Map());
+            const open = Number(row.quantidade_aberta);
+            const quantity = requestedQuantities.get(Number(row.id)) ?? open;
+            if (quantity > open) {
+                throw httpError(`Só há ${open} ${open === 1 ? "unidade" : "unidades"} em aberto de um dos itens. Atualize e tente novamente.`, 409);
+            }
+            selectedByOrder.get(orderId).set(Number(row.id), quantity);
+        }
+
+        let movedUnits = 0;
+        for (const [orderId, selectedItems] of selectedByOrder) {
+            const lines = (await client.query(`
+                SELECT pi.id, pi.quantidade_cancelada, ${PAID_QTY}::int AS quantidade_paga, ${OPEN_QTY}::int AS quantidade_aberta
+                FROM pedido_itens pi WHERE pi.pedido_id = $1
+            `, [orderId])).rows;
+            // Linha que vai inteira: nada pago, nada cancelado e todas as unidades selecionadas.
+            const untouched = (line) => Number(line.quantidade_paga) === 0 && Number(line.quantidade_cancelada) === 0
+                && selectedItems.get(Number(line.id)) === Number(line.quantidade_aberta);
+            // Pedido inteiro (nada pago, nada cancelado em parte): basta mudar a mesa do pedido.
+            const wholeOrder = lines.every((line) => selectedItems.has(Number(line.id))
+                ? untouched(line)
+                : Number(line.quantidade_aberta) === 0 && Number(line.quantidade_paga) === 0);
+            if (wholeOrder) {
+                await client.query("UPDATE pedidos SET mesa_id = $1 WHERE id = $2", [destinationId, orderId]);
+                for (const quantity of selectedItems.values()) movedUnits += quantity;
+                continue;
+            }
+            const newOrder = (await client.query(`
+                INSERT INTO pedidos (mesa_id, garcom_nickname, status, criado_em)
+                SELECT $1, garcom_nickname, 'aberto', criado_em FROM pedidos WHERE id = $2
+                RETURNING id
+            `, [destinationId, orderId])).rows[0].id;
+            for (const line of lines) {
+                const quantity = selectedItems.get(Number(line.id));
+                if (!quantity) continue;
+                movedUnits += quantity;
+                if (untouched(line)) {
+                    await client.query("UPDATE pedido_itens SET pedido_id = $1 WHERE id = $2", [newOrder, line.id]);
+                    continue;
+                }
+                // O que fica (pago, cancelado ou não selecionado) continua na origem;
+                // as unidades levadas viram uma linha nova no destino.
+                await client.query(`
+                    INSERT INTO pedido_itens
+                        (pedido_id, comida_id, produto_nome_snapshot, quantidade, preco_unitario_snapshot,
+                         observacao, status_preparo, criado_em)
+                    SELECT $1, comida_id, produto_nome_snapshot, $2, preco_unitario_snapshot,
+                           observacao, status_preparo, criado_em
+                    FROM pedido_itens WHERE id = $3
+                `, [newOrder, quantity, line.id]);
+                await client.query("UPDATE pedido_itens SET quantidade = quantidade - $1 WHERE id = $2", [quantity, line.id]);
+            }
+            await finalizeOrderIfNoOpenItems(client, orderId);
+        }
+
+        await setMesaStatusFromOpenOrders(client, mesaId);
+        await setMesaStatusFromOpenOrders(client, destinationId);
+        return {
+            message: `${movedUnits} ${movedUnits === 1 ? "unidade transferida" : "unidades transferidas"} `
+                + `da mesa ${origin.numero} para a mesa ${destination.numero}`,
+            mesa_origem: { id: mesaId, numero: origin.numero },
+            mesa_destino: { id: destinationId, numero: destination.numero },
+            unidades: movedUnits
         };
     });
 }

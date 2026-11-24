@@ -12,9 +12,71 @@ let managerCheckoutPending = null;
 let managerCheckoutSubmitting = false;
 let managerCheckoutSelectedItemIds = new Set();
 let managerCheckoutSelectedItemQuantities = new Map();
+let managerCheckoutChargeFee = true;
 
 const escapeManagerCashierHtml = window.AppUtils.escapeHtml;
 const formatManagerCashierMoney = window.AppUtils.formatMoney;
+
+function managerPaymentRowHtml(payment = { forma_pagamento: 'dinheiro', valor: '' }) {
+  const isCash = payment.forma_pagamento === 'dinheiro';
+  return `
+    <div class="manager-payment-row">
+      <label>Forma de pagamento
+        <select data-payment-method required>
+          ${Object.entries(MANAGER_CASHIER_PAYMENT_LABELS).map(([value, label]) => `<option value="${value}" ${payment.forma_pagamento === value ? 'selected' : ''}>${label}</option>`).join('')}
+        </select>
+      </label>
+      <label>Valor aplicado à conta (R$)
+        <input data-payment-amount type="text" inputmode="decimal" placeholder="0,00" value="${escapeManagerCashierHtml(payment.valor ?? '')}" required>
+      </label>
+      <label class="manager-cash-received-field" ${isCash ? '' : 'hidden'}>Valor recebido em dinheiro (R$)
+        <input data-cash-received type="text" inputmode="decimal" placeholder="0,00" value="${escapeManagerCashierHtml(payment.valor_recebido ?? payment.valor ?? '')}" ${isCash ? 'required' : ''}>
+        <span class="manager-cash-change" data-cash-change aria-live="polite"></span>
+      </label>
+      <button class="manager-payment-remove" type="button" data-remove-payment aria-label="Excluir esta forma de pagamento" title="Excluir esta forma de pagamento">×</button>
+    </div>
+  `;
+}
+
+/** O × só aparece quando há mais de uma forma de pagamento. */
+function updateManagerPaymentRemoveButtons() {
+  const rows = [...document.querySelectorAll('#managerPaymentRows .manager-payment-row')];
+  rows.forEach((row) => {
+    row.querySelector('[data-remove-payment]').hidden = rows.length <= 1;
+  });
+}
+
+/** Conta da seleção: subtotal, desconto, 10% (se ligado) e total a pagar, em centavos. */
+function managerSelectedBill() {
+  return window.Bill.compute({
+    subtotalCents: Math.round(managerSelectedSubtotal() * 100),
+    discountCents: managerCurrencyCents(document.getElementById('managerDiscount')?.value || '0') || 0,
+    chargeFee: managerCheckoutChargeFee
+  });
+}
+
+function managerBillLinesHtml() {
+  const bill = managerSelectedBill();
+  const fee = window.Bill.FEE_PERCENT;
+  return window.Bill.linesHtml([
+    { label: 'Subtotal dos itens selecionados', cents: bill.subtotalCents },
+    ...(bill.discountCents ? [{ label: 'Desconto', cents: bill.discountCents, prefix: '−', kind: 'muted' }] : []),
+    { label: managerCheckoutChargeFee ? `Serviço (${fee}%)` : `Serviço (${fee}%) · não cobrado`, cents: bill.feeCents, kind: 'muted' },
+    { label: 'Total a pagar', cents: bill.totalCents, kind: 'total' }
+  ]);
+}
+
+function managerAccountSummaryHtml(detail) {
+  const paidCents = Math.round(Number(detail.total_pago_parcial || 0) * 100);
+  if (!paidCents) return '';
+  return `
+    ${window.Bill.partialsHtml(detail.pagamentos_parciais)}
+    ${window.Bill.linesHtml([
+      { label: 'Consumo total da mesa', cents: Math.round(Number(detail.consumo_total) * 100) },
+      { label: 'Já pago', cents: paidCents, kind: 'paid', prefix: '−' },
+      { label: 'Restante (sem 10%)', cents: Math.round(Number(detail.subtotal_aberto) * 100), kind: 'total' }
+    ])}`;
+}
 
 function managerCheckoutStorageKey(mesaId) {
   return `pending-close:${mesaId}`;
@@ -73,29 +135,16 @@ function renderManagerCheckout() {
         `).join('')}
       </div>
       <label class="selecionar-todos-itens"><input id="managerSelectAll" type="checkbox" ${managerCheckoutSelectedItemIds.size === detail.itens.length ? 'checked' : ''} ${locked ? 'disabled' : ''}> Selecionar todos</label>
-      <div class="manager-checkout-total"><span>Total dos itens selecionados</span><strong>${formatManagerCashierMoney(managerSelectedSubtotal())}</strong></div>
+      ${managerAccountSummaryHtml(detail)}
+      ${window.Bill.feeSwitchHtml('managerServiceFee', managerCheckoutChargeFee, locked)}
+      <div id="managerBillLines">${managerBillLinesHtml()}</div>
       <div id="managerAccountSplit"></div>
       <div id="managerSelectionNotice" class="notice error" hidden></div>
       <form id="managerCheckoutForm">
         <fieldset ${locked ? 'disabled' : ''}>
           <legend>Pagamentos declarados</legend>
           <div id="managerPaymentRows">
-            ${payments.map((payment) => `
-              <div class="manager-payment-row">
-                <label>Forma de pagamento
-                  <select data-payment-method required>
-                    ${Object.entries(MANAGER_CASHIER_PAYMENT_LABELS).map(([value, label]) => `<option value="${value}" ${payment.forma_pagamento === value ? 'selected' : ''}>${label}</option>`).join('')}
-                  </select>
-                </label>
-                <label>Valor aplicado à conta (R$)
-                  <input data-payment-amount type="text" inputmode="decimal" placeholder="0,00" value="${escapeManagerCashierHtml(payment.valor ?? '')}" required>
-                </label>
-                <label class="manager-cash-received-field" ${payment.forma_pagamento === 'dinheiro' ? '' : 'hidden'}>Valor recebido em dinheiro (R$)
-                  <input data-cash-received type="text" inputmode="decimal" placeholder="0,00" value="${escapeManagerCashierHtml(payment.valor_recebido ?? payment.valor ?? '')}" ${payment.forma_pagamento === 'dinheiro' ? 'required' : ''}>
-                  <span class="manager-cash-change" data-cash-change aria-live="polite"></span>
-                </label>
-              </div>
-            `).join('')}
+            ${payments.map((payment) => managerPaymentRowHtml(payment)).join('')}
           </div>
           <button class="secondary" id="managerAddPayment" type="button">Adicionar pagamento</button>
           <label class="manager-discount">Desconto (R$)
@@ -111,7 +160,11 @@ function renderManagerCheckout() {
     </section>
   `;
 
-  window.renderAccountSplitCalculator(managerSelectedSubtotal(), 'managerAccountSplit');
+  window.renderAccountSplitCalculator(managerSelectedBill().totalCents / 100, 'managerAccountSplit');
+  document.getElementById('managerServiceFee').addEventListener('change', (event) => {
+    managerCheckoutChargeFee = event.currentTarget.checked;
+    updateManagerCheckoutSelection();
+  });
 
   document.getElementById('managerCheckoutBack').addEventListener('click', () => {
     const table = document.querySelector(`#mesas [data-id="${managerCheckoutMesaId}"]`);
@@ -166,27 +219,30 @@ function renderManagerCheckout() {
   });
   document.getElementById('managerAddPayment').addEventListener('click', () => {
     if (locked) return;
-    const row = document.createElement('div');
-    row.className = 'manager-payment-row';
-    row.innerHTML = `
-      <label>Forma de pagamento
-        <select data-payment-method required>
-          ${Object.entries(MANAGER_CASHIER_PAYMENT_LABELS).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}
-        </select>
-      </label>
-      <label>Valor aplicado à conta (R$)
-        <input data-payment-amount type="text" inputmode="decimal" placeholder="0,00" required>
-      </label>
-      <label class="manager-cash-received-field">Valor recebido em dinheiro (R$)
-        <input data-cash-received type="text" inputmode="decimal" placeholder="0,00" required>
-        <span class="manager-cash-change" data-cash-change aria-live="polite"></span>
-      </label>
-    `;
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = managerPaymentRowHtml().trim();
+    const row = wrapper.firstElementChild;
     document.getElementById('managerPaymentRows').append(row);
     bindManagerPaymentRow(row);
+    updateManagerPaymentRemoveButtons();
+    updateManagerCheckoutSelection();
+  });
+  document.getElementById('managerPaymentRows').addEventListener('click', (event) => {
+    const remove = event.target.closest('[data-remove-payment]');
+    if (!remove || locked) return;
+    const rows = document.querySelectorAll('#managerPaymentRows .manager-payment-row');
+    if (rows.length <= 1) return;
+    remove.closest('.manager-payment-row').remove();
+    // Com uma forma só, o valor volta a ser preenchido automaticamente com o total.
+    const remaining = [...document.querySelectorAll('#managerPaymentRows .manager-payment-row')];
+    if (remaining.length === 1) {
+      remaining[0].querySelectorAll('[data-manual-edited]').forEach((input) => delete input.dataset.manualEdited);
+    }
+    updateManagerPaymentRemoveButtons();
     updateManagerCheckoutSelection();
   });
   document.querySelectorAll('#managerPaymentRows .manager-payment-row').forEach(bindManagerPaymentRow);
+  updateManagerPaymentRemoveButtons();
   document.getElementById('managerDiscount').addEventListener('input', updateManagerCheckoutSelection);
   document.getElementById('managerDiscount').addEventListener('blur', () =>
     window.formatBrazilianMoneyInput(document.getElementById('managerDiscount')));
@@ -251,9 +307,7 @@ function updateManagerCheckoutSelection() {
       const row = autoRow;
       const amount = row.querySelector('[data-payment-amount]');
       const received = row.querySelector('[data-cash-received]');
-      const selectedCents = Math.round(managerSelectedSubtotal() * 100);
-      const discountCents = managerCurrencyCents(document.getElementById('managerDiscount').value) || 0;
-      const dueCents = Math.max(0, selectedCents - discountCents - otherPaymentsCents);
+      const dueCents = Math.max(0, managerSelectedBill().totalCents - otherPaymentsCents);
       if (row.querySelector('[data-payment-method]').value === 'dinheiro' && !received.dataset.manualEdited) {
         received.value = (dueCents / 100).toFixed(2).replace('.', ',');
       }
@@ -289,11 +343,11 @@ function updateManagerCheckoutSelection() {
   const discountInput = document.getElementById('managerDiscount');
   discountInput.setCustomValidity(discountInput.value.trim() !== '' && managerCurrencyCents(discountInput.value) === null
     ? 'Informe um desconto válido.' : '');
-  const total = panel.querySelector('.manager-checkout-total strong');
+  const billLines = panel.querySelector('#managerBillLines');
   const submit = panel.querySelector('.manager-checkout-submit');
   const notice = panel.querySelector('#managerSelectionNotice');
-  if (total) total.textContent = formatManagerCashierMoney(managerSelectedSubtotal());
-  window.updateAccountSplitCalculator('managerAccountSplit', managerSelectedSubtotal());
+  if (billLines) billLines.innerHTML = managerBillLinesHtml();
+  window.updateAccountSplitCalculator('managerAccountSplit', managerSelectedBill().totalCents / 100);
   if (submit) submit.disabled = managerCheckoutSubmitting || !managerCanCloseSelection();
   if (notice) {
     const blocked = (managerCheckoutDetail?.itens || []).filter((item) =>
@@ -310,6 +364,7 @@ async function abrirCaixaMesa(mesaId) {
   managerCheckoutDetail = null;
   managerCheckoutSubmitting = false;
   managerCheckoutPending = null;
+  managerCheckoutChargeFee = true;
   const panel = document.getElementById('painel');
   panel.innerHTML = '<div class="loading">Carregando caixa da mesa...</div>';
 
@@ -317,6 +372,7 @@ async function abrirCaixaMesa(mesaId) {
   if (saved) {
     try {
       managerCheckoutPending = JSON.parse(saved);
+      managerCheckoutChargeFee = managerCheckoutPending.body.taxa_servico === true;
       managerCheckoutPending.body.pagamentos = (managerCheckoutPending.body.pagamentos || []).map((payment) =>
         payment.forma_pagamento === 'dinheiro' && payment.valor_recebido === undefined
           ? { ...payment, valor_recebido: payment.valor }
@@ -372,7 +428,8 @@ function readManagerCheckoutBody() {
       }
       return payment;
     }),
-    desconto: (managerCurrencyCents(document.getElementById('managerDiscount').value) ?? 0) / 100
+    desconto: (managerCurrencyCents(document.getElementById('managerDiscount').value) ?? 0) / 100,
+    taxa_servico: managerCheckoutChargeFee
   };
 }
 
@@ -414,7 +471,8 @@ async function submitManagerCheckout(event) {
     }
     const panel = document.getElementById('painel');
     const change = (result.pagamentos || []).reduce((sum, payment) => sum + Number(payment.troco || 0), 0);
-    const summary = `${result.message}. Total registrado: ${formatManagerCashierMoney(result.total)}.${change > 0 ? ` Troco: ${formatManagerCashierMoney(change)}.` : ''}`;
+    const fee = Number(result.taxa_servico) > 0 ? ` (com 10%: ${formatManagerCashierMoney(result.taxa_servico)})` : ' (sem 10%)';
+    const summary = `${result.message}. Total registrado: ${formatManagerCashierMoney(result.total)}${fee}.${change > 0 ? ` Troco: ${formatManagerCashierMoney(change)}.` : ''}`;
     panel.insertAdjacentHTML('afterbegin', `<div class="notice success">${escapeManagerCashierHtml(summary)}</div>`);
   } catch (error) {
     if (Number.isInteger(error.status) && error.status >= 400 && error.status < 500) {

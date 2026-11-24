@@ -832,10 +832,36 @@ body {
 }
 
 .manager-payment-row {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
     gap: 8px;
     margin-bottom: 10px;
+    padding-right: 42px;
+}
+
+.manager-payment-remove {
+    position: absolute;
+    top: 22px;
+    right: 0;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: #fef3f2;
+    color: #b42318;
+    font-size: 1.3rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.manager-payment-remove:hover {
+    background: #fee4e2;
+}
+
+.manager-payment-remove[hidden] {
+    display: none;
 }
 
 .manager-payment-row label,
@@ -1165,4 +1191,222 @@ body {
 .item-estoque-baixo {
     background: #fef3c7;
     color: #92400e;
+}
+
+/* ===== TRANSFERIR ITENS / CONTA DO PAINEL ===== */
+.lista-pedidos-topo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.lista-pedidos-topo h3 {
+    margin: 0;
+}
+
+.btn-transferir {
+    padding: 6px 12px;
+    border: 1px solid #cfd8e3;
+    border-radius: 999px;
+    background: #fff;
+    color: #1d2939;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.btn-transferir:hover,
+.btn-transferir[aria-expanded="true"] {
+    border-color: #155eef;
+    background: #eff4ff;
+    color: #155eef;
+}
+
+.transferir-box {
+    display: grid;
+    gap: 8px;
+    margin-bottom: 12px;
+    padding: 12px;
+    border: 1px solid #b2ccff;
+    border-radius: 12px;
+    background: #eff4ff;
+    font-size: 13px;
+}
+
+.transferir-box label {
+    font-weight: 700;
+}
+
+.transferir-box select {
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 8px;
+    border: 1px solid #cfd8e3;
+    border-radius: 8px;
+    background: #fff;
+}
+
+.transferir-box small {
+    color: #475467;
+}
+
+.transferir-acoes {
+    display: flex;
+    gap: 8px;
+}
+
+.btn-transferir-confirmar,
+.btn-transferir-cancelar {
+    flex: 1;
+    min-height: 40px;
+    border: 0;
+    border-radius: 8px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.btn-transferir-confirmar {
+    background: #155eef;
+    color: #fff;
+}
+
+.btn-transferir-confirmar:disabled {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+.btn-transferir-cancelar {
+    background: #fff;
+    color: #344054;
+    border: 1px solid #cfd8e3;
+}
+
+.painel-conta {
+    border-top: 2px solid #f0f0f0;
+    padding-top: 10px;
+}
+
+.painel-conta .bill-lines {
+    margin: 0 0 6px;
+    font-size: 14px;
+}
+
+.painel-conta .painel-total {
+    border-top: 0;
+    padding-top: 4px;
+}
+
+.painel-parcial {
+    margin-bottom: 8px;
+    font-size: 14px;
+}
+
+.painel-parcial summary {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: #ecfdf3;
+    color: #067647;
+    cursor: pointer;
+    list-style: none;
+}
+
+.painel-parcial summary::-webkit-details-marker {
+    display: none;
+}
+
+.painel-parcial summary span {
+    color: #344054;
+}
+
+.painel-parcial .partial-payments {
+    margin: 6px 0 0;
+    max-height: 180px;
+    overflow-y: auto;
+}
+
+.transferir-titulo {
+    font-size: 14px;
+}
+
+.transferir-todos {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.transferir-todos input,
+.transferir-item-nome input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: #155eef;
+}
+
+.transferir-itens {
+    display: grid;
+    gap: 6px;
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.transferir-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid #d0d5dd;
+    border-radius: 10px;
+    background: #fff;
+}
+
+.transferir-item.is-marcado {
+    border-color: #155eef;
+    box-shadow: inset 0 0 0 1px #155eef;
+}
+
+.transferir-item-nome {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.transferir-item-nome small {
+    display: block;
+    color: #667085;
+    font-weight: 400;
+}
+
+.transferir-qtd {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    font-weight: 700;
+}
+
+.transferir-qtd[hidden] {
+    display: none;
+}
+
+.transferir-qtd button {
+    width: 30px;
+    height: 30px;
+    border: 1px solid #cfd8e3;
+    border-radius: 8px;
+    background: #fff;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+.transferir-qtd small {
+    color: #667085;
 }
