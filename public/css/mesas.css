@@ -690,22 +690,19 @@
 
 /* Editor da mesa (formato e posição automática) */
 .mapa-editor {
-  --meia-altura-pino: 24px;
   position: absolute;
   z-index: 4;
   display: grid;
   gap: 8px;
   width: 240px;
   padding: 10px;
+  overflow-y: auto;
   border: 1px solid var(--t-line);
   border-radius: 12px;
   background: var(--t-paper);
   box-shadow: 0 16px 32px -12px rgb(15 23 42 / 40%);
-  transform: translate(-50%, calc(-100% - var(--meia-altura-pino) - 10px));
-}
-
-.mapa-editor.abaixo {
-  transform: translate(-50%, calc(var(--meia-altura-pino) + 10px));
+  /* top/left são calculados em px por posicionarEditorMapa, dentro da planta */
+  transform: translateX(-50%);
 }
 
 .mapa-editor[hidden] {
@@ -1109,5 +1106,23 @@
 
   .header .header-actions .btn-primary {
     order: -1;
+  }
+}
+
+/* Editor da mesa mais compacto no celular, onde a planta tem pouca altura. */
+@media (max-width: 600px) {
+  .mapa-editor {
+    gap: 6px;
+    width: 212px;
+    padding: 8px;
+  }
+
+  .mapa-editor-formatos button {
+    padding: 6px 2px 4px;
+  }
+
+  .mapa-editor-auto,
+  .mapa-editor-desativar {
+    padding: 5px 8px;
   }
 }

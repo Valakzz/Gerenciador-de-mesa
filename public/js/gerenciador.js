@@ -1061,32 +1061,104 @@ function areaDoPonto(x, y) {
 }
 
 /** Posição de cada mesa: a salva no banco ou uma vaga automática dentro da área. */
-function calcularPosicoesMapa(cartoes) {
-    const posicoes = new Map();
-    for (const area of Object.keys(AREAS_MESA)) {
-        const semPosicao = cartoes.filter((c) => c.dataset.area === area && c.dataset.mapaX === '');
-        const limite = LIMITES_AREA_MAPA[area];
-        const largura = limite.x1 - limite.x0;
-        const altura = limite.y1 - limite.y0;
-        // A planta é mais larga que alta (16:10.5): corrige a proporção ao escolher colunas.
-        const proporcao = (largura * 16) / (altura * 10.5);
-        const colunas = Math.max(1, Math.min(semPosicao.length, Math.round(Math.sqrt(semPosicao.length * proporcao))));
-        const linhas = Math.max(1, Math.ceil(semPosicao.length / colunas));
-        semPosicao.forEach((cartao, indice) => {
-            const coluna = indice % colunas;
-            const linha = Math.floor(indice / colunas);
-            // Cada mesa fica no centro da sua célula; linhas alternadas na areia ficam desencontradas.
-            const deslocamento = area === 'areia' && linha % 2 ? 0.5 : 0;
-            posicoes.set(cartao.dataset.id, {
-                x: limite.x0 + (largura * Math.min(coluna + 0.5 + deslocamento, colunas)) / (colunas + (area === 'areia' && linhas > 1 ? 0.5 : 0)),
-                y: limite.y0 + (altura * (linha + 0.5)) / linhas
-            });
+// Tamanho aproximado de cada formato no mapa, em % da planta (largura, altura), com folga.
+// Espelha mesas.css: largura em % da largura; a altura converte pela proporção 16:10.5.
+const TAMANHO_FORMATO_MAPA = {
+    quadrada: { w: 8.5, h: (8.5 / 1.2) * (16 / 10.5) },
+    redonda: { w: 7, h: 7 * (16 / 10.5) },
+    retangular: { w: 12.5, h: (12.5 / 2) * (16 / 10.5) }
+};
+const FOLGA_MAPA = 1.2; // % entre mesas
+
+function tamanhoNoMapa(cartao) {
+    const base = TAMANHO_FORMATO_MAPA[cartao.dataset.formato] || TAMANHO_FORMATO_MAPA.quadrada;
+    // Na areia o guarda-sol (10.5% de largura) ocupa mais que a mesa.
+    if (cartao.dataset.area === 'areia') return { w: Math.max(base.w, 10.5), h: Math.max(base.h, 10.5 * (16 / 10.5)) };
+    return base;
+}
+
+function sobrepoeNoMapa(a, b) {
+    return Math.abs(a.x - b.x) < (a.w + b.w) / 2 + FOLGA_MAPA && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + FOLGA_MAPA;
+}
+
+/** Centros de uma grade com `total` vagas dentro da área (linhas desencontradas na areia). */
+function vagasDaArea(area, total) {
+    const limite = LIMITES_AREA_MAPA[area];
+    const largura = limite.x1 - limite.x0;
+    const altura = limite.y1 - limite.y0;
+    // A planta é mais larga que alta (16:10.5): corrige a proporção ao escolher colunas.
+    const proporcao = (largura * 16) / (altura * 10.5);
+    const colunas = Math.max(1, Math.min(total, Math.round(Math.sqrt(total * proporcao))));
+    const linhas = Math.max(1, Math.ceil(total / colunas));
+    const vagas = [];
+    for (let indice = 0; indice < total; indice += 1) {
+        const coluna = indice % colunas;
+        const linha = Math.floor(indice / colunas);
+        const deslocamento = area === 'areia' && linha % 2 ? 0.5 : 0;
+        vagas.push({
+            x: limite.x0 + (largura * Math.min(coluna + 0.5 + deslocamento, colunas)) / (colunas + (area === 'areia' && linhas > 1 ? 0.5 : 0)),
+            y: limite.y0 + (altura * (linha + 0.5)) / linhas,
+            celula: { w: largura / colunas, h: altura / linhas }
         });
     }
+    return vagas;
+}
+
+/**
+ * Posição de cada mesa: a salva no banco ou uma vaga automática dentro da área.
+ * As vagas automáticas desviam das mesas que já têm posição salva: a grade vai
+ * ganhando vagas até sobrar espaço livre para todas (sem encolher abaixo do
+ * tamanho de uma mesa). Se não couber, usa a grade simples.
+ */
+function calcularPosicoesMapa(cartoes) {
+    const posicoes = new Map();
     for (const cartao of cartoes) {
         if (cartao.dataset.mapaX !== '') {
             posicoes.set(cartao.dataset.id, { x: Number(cartao.dataset.mapaX), y: Number(cartao.dataset.mapaY) });
         }
+    }
+    for (const area of Object.keys(AREAS_MESA)) {
+        const semPosicao = cartoes.filter((c) => c.dataset.area === area && c.dataset.mapaX === '');
+        if (semPosicao.length === 0) continue;
+        // Mesas fixas de qualquer área contam: uma mesa arrastada pode ficar na borda de outra área.
+        const fixas = cartoes
+            .filter((c) => c.dataset.mapaX !== '')
+            .map((c) => ({ ...posicoes.get(c.dataset.id), ...tamanhoNoMapa(c) }));
+        const maior = semPosicao.reduce((acc, c) => {
+            const t = tamanhoNoMapa(c);
+            return { w: Math.max(acc.w, t.w), h: Math.max(acc.h, t.h) };
+        }, { w: 0, h: 0 });
+        // 1) Grade que vai ganhando vagas: fica com a que deixa mais vagas livres.
+        let melhores = [];
+        for (let total = semPosicao.length; total <= semPosicao.length + fixas.length * 4 + 4; total += 1) {
+            const vagas = vagasDaArea(area, total);
+            if (vagas[0].celula.w < maior.w + FOLGA_MAPA || vagas[0].celula.h < maior.h + FOLGA_MAPA) break;
+            const livres = vagas.filter((vaga) => !fixas.some((fixa) => sobrepoeNoMapa({ ...vaga, ...maior }, fixa)));
+            if (livres.length > melhores.length) melhores = livres;
+            if (livres.length >= semPosicao.length) break;
+        }
+        // 2) As que não couberam procuram o primeiro ponto livre numa grade fina da área.
+        const ocupadas = [...fixas];
+        const limite = LIMITES_AREA_MAPA[area];
+        semPosicao.forEach((cartao, indice) => {
+            const tamanho = tamanhoNoMapa(cartao);
+            let ponto = melhores[indice];
+            if (ponto && ocupadas.some((o) => sobrepoeNoMapa({ ...ponto, ...tamanho }, o))) ponto = null;
+            if (!ponto) {
+                for (let y = limite.y0 + tamanho.h / 2; !ponto && y <= limite.y1; y += PASSO_MAPA_Y) {
+                    for (let x = limite.x0 + tamanho.w / 2; x <= limite.x1 - tamanho.w / 2; x += PASSO_MAPA_X) {
+                        if (!ocupadas.some((o) => sobrepoeNoMapa({ x, y, ...tamanho }, o))) {
+                            ponto = { x, y };
+                            break;
+                        }
+                    }
+                }
+            }
+            // Sem espaço livre algum: usa a grade simples (pode encostar; o usuário arrasta).
+            if (!ponto) ponto = vagasDaArea(area, semPosicao.length)[indice];
+            ocupadas.push({ x: ponto.x, y: ponto.y, ...tamanho });
+            posicoes.set(cartao.dataset.id, { x: ponto.x, y: ponto.y });
+        });
     }
     return posicoes;
 }
@@ -1343,18 +1415,27 @@ function posicionarEditorMapa() {
     desativar.disabled = !livre;
     desativar.title = livre ? '' : 'Feche a conta da mesa antes de desativá-la';
     editor.hidden = false;
-    const y = parseFloat(pino.style.top);
-    editor.style.left = pino.style.left;
-    editor.style.top = pino.style.top;
-    // Perto do topo da planta o editor abre abaixo da mesa.
-    editor.classList.toggle('abaixo', y < 30);
-    editor.style.setProperty('--meia-altura-pino', `${pino.offsetHeight / 2}px`);
-    // Não deixa o editor sair pelas laterais.
+    // Posição em px dentro da planta, que corta o que passa da borda (overflow: hidden):
+    // abre acima da mesa se couber, senão abaixo, senão do lado com mais espaço,
+    // sempre dentro da planta (no celular a planta tem ~420px de altura).
     const mapa = document.getElementById('mesasMapa').getBoundingClientRect();
+    const margem = 6;
+    const distancia = pino.offsetHeight / 2 + 10;
+    const centroY = (parseFloat(pino.style.top) / 100) * mapa.height;
+    const centroX = (parseFloat(pino.style.left) / 100) * mapa.width;
+    editor.style.maxHeight = `${Math.max(120, mapa.height - margem * 2)}px`;
+    const alturaEditor = editor.offsetHeight;
+    const espacoAcima = centroY - distancia - margem;
+    const espacoAbaixo = mapa.height - centroY - distancia - margem;
+    let topo;
+    if (alturaEditor <= espacoAcima) topo = centroY - distancia - alturaEditor;
+    else if (alturaEditor <= espacoAbaixo) topo = centroY + distancia;
+    else topo = espacoAcima > espacoAbaixo ? centroY - distancia - alturaEditor : centroY + distancia;
+    topo = Math.min(mapa.height - alturaEditor - margem, Math.max(margem, topo));
     const meiaLargura = editor.offsetWidth / 2;
-    const centro = (parseFloat(pino.style.left) / 100) * mapa.width;
-    const ajustado = Math.min(mapa.width - meiaLargura - 6, Math.max(meiaLargura + 6, centro));
-    editor.style.left = `${ajustado}px`;
+    const esquerda = Math.min(mapa.width - meiaLargura - margem, Math.max(meiaLargura + margem, centroX));
+    editor.style.top = `${topo}px`;
+    editor.style.left = `${esquerda}px`;
 }
 
 function trocarFormatoMesaEditando(formato) {
