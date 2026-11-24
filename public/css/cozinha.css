@@ -66,11 +66,6 @@ body {
   font-size: 0.8rem;
 }
 
-.sound-toggle {
-  background: var(--info-soft);
-  color: var(--info);
-}
-
 .logout-button {
   background: var(--info-soft);
   color: var(--info);
@@ -191,11 +186,6 @@ body {
   box-shadow: 0 8px 16px rgb(15 23 42 / 4%);
 }
 
-.pedido-card.new-order {
-  border: 2px solid var(--warning);
-  box-shadow: 0 0 0 3px var(--warning-soft);
-}
-
 .pedido-number {
   color: var(--muted);
   font-size: 0.78rem;
@@ -295,11 +285,6 @@ button:disabled {
   color: white;
 }
 
-.btn-warning {
-  background: var(--warning);
-  color: #1f2937;
-}
-
 .empty {
   padding: 18px 12px;
   border: 1px dashed var(--line);
@@ -328,6 +313,11 @@ button:disabled {
   .topbar-actions {
     flex-wrap: wrap;
     justify-content: flex-end;
+  }
+
+  /* Uma coluna embaixo da outra: sem altura mínima, colunas vazias ficam curtas. */
+  .column-body {
+    min-height: 0;
   }
 
   .grid {

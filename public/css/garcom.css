@@ -299,11 +299,6 @@ header small {
   font-size: 0.72rem;
 }
 
-.sound-toggle {
-  min-height: 38px;
-  padding: 7px 9px;
-}
-
 @media (max-width: 480px) {
   header {
     gap: 6px;
@@ -452,7 +447,37 @@ textarea {
   background: #eaf0f8;
   font-size: 0.78rem;
   font-weight: 700;
-  border: 3px solid #1a6de1;
+}
+
+/* Selo do estado da mesa aberta: mesmas cores da lista de mesas */
+#tableStatus {
+  border: 1px solid var(--t-line-strong);
+  background: var(--t-paper);
+  color: var(--t-ink-2);
+}
+
+#tableStatus[data-estado="livre"] {
+  border-color: var(--estado-livre);
+  background: var(--estado-livre-soft);
+  color: var(--estado-livre);
+}
+
+#tableStatus[data-estado="ocupada"] {
+  border-color: var(--estado-ocupada);
+  background: var(--estado-ocupada-soft);
+  color: var(--estado-ocupada);
+}
+
+#tableStatus[data-estado="inativa"] {
+  border-color: var(--estado-inativa);
+  background: var(--estado-inativa-soft);
+  color: #92400e;
+}
+
+#tableStatus[data-estado="fechamento_pendente"] {
+  border-color: var(--estado-conta);
+  background: var(--estado-conta-soft);
+  color: var(--estado-conta);
 }
 
 .status.pendente {

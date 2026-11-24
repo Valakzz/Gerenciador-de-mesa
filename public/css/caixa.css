@@ -483,65 +483,10 @@ input.item-selection,
   }
 }
 
-/* Seções recolhíveis de cada item (movimentações e edição) */
-.inventory-history,
-.inventory-edit {
-  margin-top: 10px;
-  border-top: 1px solid var(--line);
-}
-
-.inventory-history > summary,
-.inventory-edit > summary {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  color: var(--ink);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.inventory-history > summary::-webkit-details-marker,
-.inventory-edit > summary::-webkit-details-marker {
-  display: none;
-}
-
-/* setinha que gira ao abrir: mostra que dá para tocar */
-.inventory-history > summary::before,
-.inventory-edit > summary::before {
-  content: "▸";
-  margin-right: 8px;
-  color: var(--muted);
-  transition: transform 0.15s ease;
-}
-
-.inventory-history[open] > summary::before,
-.inventory-edit[open] > summary::before {
-  transform: rotate(90deg);
-}
-
-.inventory-edit .inventory-edit-form {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-
-/* Botão-link "Voltar ao gerenciador" com o mesmo formato dos botões */
-.inventory-back {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
 /* Rótulo em cima, campo embaixo (antes a descrição ficava espremida ao lado do texto) */
 .inventory-form label,
 .inventory-edit-form label,
-.inventory-movement-form label,
-.inventory-heading label {
+.inventory-movement-form label {
   display: grid;
   gap: 5px;
   margin: 0;
@@ -562,20 +507,9 @@ input.item-selection,
     flex-wrap: wrap;
   }
 
-  .header-actions button,
-  .inventory-back {
+  .header-actions button {
     min-height: 40px;
     padding: 7px 12px;
-  }
-
-  /* No estoque, os botões do topo ocupam a linha inteira abaixo do título */
-  .inventory-shell .header-actions {
-    width: 100%;
-  }
-
-  .inventory-shell .header-actions > * {
-    flex: 1;
-    justify-content: center;
   }
 }
 

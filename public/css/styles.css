@@ -10,17 +10,11 @@
 }
 
 body {
-    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    background: #f0f2f5;
-    color: #1a1a2e;
     min-height: 100vh;
 }
 
 /* ===== HEADER ===== */
 .header {
-    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-    padding: 20px 40px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
     position: sticky;
     top: 0;
     z-index: 100;
@@ -47,28 +41,12 @@ body {
     text-decoration: none;
 }
 
-.logo.is-hidden {
-    display: none;
-}
-
-.header h1 {
-    color: #fff;
-    font-size: 28px;
-    font-weight: 700;
-    letter-spacing: 1px;
-}
-
 .btn-primary {
-    background: linear-gradient(135deg, #00b894, #00a381);
-    color: #fff;
-    border: none;
     padding: 12px 28px;
     border-radius: 50px;
     font-size: 16px;
-    font-weight: 600;
     cursor: pointer;
     transition: all 0.3s ease;
-    box-shadow: 0 4px 15px rgba(0, 184, 148, 0.4);
 }
 
 .btn-primary:hover {
@@ -97,35 +75,6 @@ body {
     background: transparent;
     position: relative;
 }
-
-/* ===== MESAS ===== */
-
-.mesa-legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px 18px;
-    margin: 0 0 18px;
-    color: #475467;
-    font-size: 0.84rem;
-}
-
-.mesa-legend span {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-}
-
-.legend-dot {
-    flex: 0 0 auto;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-}
-
-.legend-dot.free { background: #98a2b3; }
-.legend-dot.occupied { background: #12b76a; }
-.legend-dot.closing { background: #d92d20; }
-.legend-dot.inactive { background: #fdb022; }
 
 /* ===== CARDÁPIO ===== */
 .cardapio-container {
@@ -159,20 +108,11 @@ body {
 }
 
 .btn-voltar {
-    background: #e9ecef;
-    color: #495057;
-    border: none;
     padding: 10px 24px;
     border-radius: 50px;
     font-size: 15px;
-    font-weight: 600;
     cursor: pointer;
     transition: all 0.3s ease;
-}
-
-.btn-voltar:hover {
-    background: #dee2e6;
-    transform: translateX(-2px);
 }
 
 /* ===== FILTRO CATEGORIAS ===== */
@@ -187,10 +127,7 @@ body {
 
 .filtro-btn {
     padding: 8px 20px;
-    border: 2px solid #e9ecef;
     border-radius: 50px;
-    background: #fff;
-    color: #666;
     font-size: 14px;
     font-weight: 600;
     cursor: pointer;
@@ -198,15 +135,10 @@ body {
 }
 
 .filtro-btn:hover {
-    border-color: #00b894;
-    color: #00b894;
     transform: translateY(-2px);
 }
 
 .filtro-btn.ativo {
-    background: linear-gradient(135deg, #00b894, #00a381);
-    border-color: #00b894;
-    color: #fff;
     box-shadow: 0 4px 15px rgba(0, 184, 148, 0.3);
 }
 
@@ -248,14 +180,10 @@ body {
 
 /* ===== ITEM DO CARDÁPIO ===== */
 .cardapio-item {
-    background: #ffffff;
-    border: 2px solid #e9ecef;
-    border-radius: 14px;
     padding: 20px;
     text-align: center;
     transition: all 0.3s ease;
     position: relative;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
 }
 
 .cardapio-item:hover {
@@ -281,7 +209,6 @@ body {
 .cardapio-item .item-preco {
     font-size: 22px;
     font-weight: 700;
-    color: #00b894;
     margin: 8px 0;
 }
 
@@ -304,13 +231,9 @@ body {
 }
 
 .btn-adicionar-item {
-    background: linear-gradient(135deg, #00b894, #00a381);
-    color: #fff;
-    border: none;
     padding: 10px 20px;
     border-radius: 50px;
     font-size: 14px;
-    font-weight: 600;
     cursor: pointer;
     transition: all 0.3s ease;
     width: 100%;
@@ -334,10 +257,7 @@ body {
 .painel-lateral {
     display: flex;
     flex-direction: column;
-    background: #ffffff;
-    border-radius: 16px;
     padding: 26px;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
     height: calc(100vh - 130px);
     min-height: 520px;
     overflow-y: auto;
@@ -360,7 +280,6 @@ body {
     justify-content: center;
     height: 100%;
     text-align: center;
-    color: #999;
 }
 
 .icone-vazio {
@@ -548,12 +467,8 @@ body {
 .rascunho-enviar {
     width: 100%;
     min-height: 48px;
-    border: 0;
     border-radius: 10px;
-    background: linear-gradient(135deg, #00b894, #00a381);
-    color: #fff;
     font-size: 15px;
-    font-weight: 700;
     cursor: pointer;
 }
 
@@ -588,7 +503,6 @@ body {
 
 .painel-header h2 {
     font-size: 28px;
-    color: #1a1a2e;
 }
 
 .painel-status {
@@ -609,16 +523,6 @@ body {
     color: #1a1a2e;
 }
 
-.status-ocupada {
-    color: #e65100;
-    font-weight: 600;
-}
-
-.status-livre {
-    color: #2e7d32;
-    font-weight: 600;
-}
-
 /* ===== LISTA DE PEDIDOS ===== */
 .lista-pedidos {
     flex: 1 1 auto;
@@ -630,7 +534,6 @@ body {
 
 .lista-pedidos h3 {
     font-size: 16px;
-    color: #666;
     margin-bottom: 12px;
     text-transform: uppercase;
     letter-spacing: 1px;
@@ -804,24 +707,12 @@ body {
     padding: 7px 10px;
     border: 1px solid #fda29b;
     border-radius: 8px;
-    background: #fff;
-    color: #b42318;
     cursor: pointer;
     font-size: 12px;
     line-height: 1.1;
     font-weight: 700;
     transition: all 0.2s ease;
     white-space: nowrap;
-}
-
-.btn-remover-item {
-    border-color: #f04438;
-    background: #f04438;
-    color: #fff;
-}
-
-.btn-remover-unidade:hover {
-    background: #fef3f2;
 }
 
 .btn-remover-item:hover {
@@ -847,7 +738,6 @@ body {
 .painel-total .total-valor {
     font-size: 28px;
     font-weight: 700;
-    color: #00b894;
 }
 
 /* ===== BOTÕES DO PAINEL ===== */
@@ -941,11 +831,6 @@ body {
     border: 0;
 }
 
-.manager-checkout legend {
-    margin-bottom: 8px;
-    font-weight: 700;
-}
-
 .manager-payment-row {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
@@ -994,18 +879,11 @@ body {
     margin-top: 12px;
 }
 
-.manager-checkout-submit:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-}
-
 .btn-acao {
     min-height: 56px;
     padding: 12px;
     border: none;
-    border-radius: 10px;
     font-size: 16px;
-    font-weight: 600;
     cursor: pointer;
     transition: all 0.3s ease;
     display: flex;
@@ -1020,17 +898,14 @@ body {
 }
 
 .btn-cardapio {
-    background: linear-gradient(135deg, #4a90d9, #357abd);
     color: #fff;
 }
 
 .btn-imprimir {
-    background: linear-gradient(135deg, #f39c12, #e67e22);
     color: #fff;
 }
 
 .btn-fechar {
-    background: linear-gradient(135deg, #e74c3c, #c0392b);
     color: #fff;
 }
 
@@ -1065,7 +940,6 @@ body {
 .sem-itens {
     text-align: center;
     padding: 40px 20px;
-    color: #999;
     font-size: 16px;
 }
 
@@ -1112,14 +986,6 @@ body {
 }
 
 @media (max-width: 768px) {
-    .header {
-        padding: 15px 20px;
-    }
-
-    .header h1 {
-        font-size: 20px;
-    }
-
     .btn-primary {
         padding: 10px 20px;
         font-size: 14px;
@@ -1198,10 +1064,6 @@ body {
 }
 
 @media (max-width: 480px) {
-    .header h1 {
-        font-size: 16px;
-    }
-
     .btn-primary {
         padding: 8px 16px;
         font-size: 12px;
@@ -1250,34 +1112,22 @@ body {
 .header .header-left {
     display: flex;
     align-items: center;
-    gap: 15px;
 }
 
 .header .logo {
-    height: 45px;
     width: auto;
-    border-radius: 8px;
     object-fit: contain;
 }
 
 /* ===== RESPONSIVO ===== */
 @media (max-width: 768px) {
-    .header .logo {
-        height: 35px;
-    }
     
     .header .header-content {
         flex-wrap: wrap;
-        gap: 10px;
         justify-content: center;
     }
 }
 
-@media (max-width: 480px) {
-    .header .logo {
-        height: 28px;
-    }
-}
 /* ===== Cardápio do gerenciador: foto e disponibilidade ===== */
 .cardapio-item .item-foto {
     display: block;

@@ -157,11 +157,6 @@ button:not(:disabled):active {
   box-shadow: 0 6px 16px -6px rgb(5 150 105 / 60%);
 }
 
-.btn-warning {
-  background: var(--t-warn);
-  color: #fff;
-}
-
 .secondary,
 .btn-voltar {
   background: var(--t-paper);
@@ -336,10 +331,6 @@ header .sound-status {
   border-color: #a7f3d0;
 }
 
-.status-ocupada {
-  color: var(--t-brand-strong);
-}
-
 .btn-acao {
   border-radius: var(--t-radius-sm);
   font-weight: 600;
@@ -367,10 +358,6 @@ header .sound-status {
 .pedido-card:has(.badge.pendente) { border-left-color: #f59e0b; }
 .pedido-card:has(.badge.em_preparo) { border-left-color: var(--t-info); }
 .pedido-card:has(.badge.pronto) { border-left-color: var(--t-brand); }
-
-.pedido-card.new-order {
-  box-shadow: 0 0 0 3px rgb(245 158 11 / 35%), var(--t-shadow);
-}
 
 /* Os cartões usam as classes de status em português. */
 .badge {
@@ -531,5 +518,54 @@ header .sound-status {
   *::after {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* ===== Cabeçalhos no celular =====
+ * Título em cima e ações numa única linha que rola de lado, em vez de
+ * duas ou três linhas de botões quebrados ocupando metade da tela.
+ * Vale para caixa e estoque (.page-header) e cozinha (.topbar); o gerenciador
+ * tem a mesma regra em mesas.css. O garçom tem cabeçalho próprio. */
+@media (max-width: 600px) {
+  .page-header,
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .page-header .header-actions,
+  .topbar .topbar-actions {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    margin-inline: -12px;
+    padding: 0 12px 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .page-header .header-actions::-webkit-scrollbar,
+  .topbar .topbar-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .page-header .header-actions > *,
+  .topbar .topbar-actions > * {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 8px 14px;
+    white-space: nowrap;
+  }
+
+  .topbar .topbar-actions .sound-status {
+    display: flex;
+    align-items: center;
+    padding-inline: 0;
+  }
+
+  /* A ação de sair fica no fim da linha, separada das demais. */
+  .topbar .topbar-actions .logout-button {
+    margin-left: auto;
   }
 }

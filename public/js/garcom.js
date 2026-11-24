@@ -83,6 +83,19 @@ async function loadTables() {
 }
 
 // Renderiza as mesas e indica visualmente se estão ocupadas ou livres.
+function tableVisualState(mesa) {
+  return mesa.estado_visual || (mesa.status === 'ocupada' ? 'ocupada' : 'livre');
+}
+
+function tableStateLabel(mesa) {
+  return {
+    livre: 'Livre',
+    ocupada: 'Ocupada',
+    inativa: 'Parada 30+ min',
+    fechamento_pendente: mesa.conta_impressa ? 'Conta impressa' : 'Pagamento parcial'
+  }[tableVisualState(mesa)] || 'Livre';
+}
+
 function renderTables() {
   const container = element('tables');
   if (!state.mesas.length) {
@@ -91,13 +104,8 @@ function renderTables() {
   }
   const areas = { salao: 'Salão', varanda: 'Varanda', areia: 'Pé na areia' };
   const renderTable = (mesa) => {
-    const visualState = mesa.estado_visual || (mesa.status === 'ocupada' ? 'ocupada' : 'livre');
-    const stateLabel = {
-      livre: 'Livre',
-      ocupada: 'Ocupada',
-      inativa: 'Parada 30+ min',
-      fechamento_pendente: mesa.conta_impressa ? 'Conta impressa' : 'Pagamento parcial'
-    }[visualState] || 'Livre';
+    const visualState = tableVisualState(mesa);
+    const stateLabel = tableStateLabel(mesa);
     const minutes = mesa.minutos_sem_pedido;
     const detail = visualState === 'livre'
       ? 'Toque para abrir'
@@ -232,7 +240,8 @@ async function refreshTableOrders() {
     state.mesa = state.mesas.find((table) => Number(table.id) === Number(state.mesa.id)) || state.mesa;
     state.pedidos = await ordersResponse.json();
     renderOrders();
-    element('tableStatus').textContent = state.mesa.status === 'ocupada' ? 'Ocupada' : 'Livre';
+    element('tableStatus').textContent = tableStateLabel(state.mesa);
+    element('tableStatus').dataset.estado = tableVisualState(state.mesa);
     setConnection(`Atualizado às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`);
   } catch (error) {
     setConnection('Reconectando...', true);

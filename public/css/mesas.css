@@ -1060,10 +1060,54 @@
 
 .main-container {
   margin-top: 16px;
-  min-height: calc(100vh - 90px);
 }
 
-.painel-lateral {
-  height: calc(100vh - 90px);
-  top: 70px;
+/* Com o header mais baixo, o painel lateral fixo ganha altura. Só em telas largas:
+   até 1024px o painel fica abaixo das mesas com altura automática (styles.css). */
+@media (min-width: 1025px) {
+  .main-container {
+    min-height: calc(100vh - 90px);
+  }
+
+  .painel-lateral {
+    height: calc(100vh - 90px);
+    top: 70px;
+  }
+}
+
+/* Header no celular: título em cima e botões numa linha que rola de lado.
+   "Nova Mesa" vem primeiro para estar sempre visível. */
+@media (max-width: 600px) {
+  .header .header-content {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .header .header-left {
+    justify-content: flex-start;
+  }
+
+  .header .header-actions {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    margin-inline: -16px;
+    padding: 0 16px 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .header .header-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .header .header-actions > * {
+    flex: 0 0 auto;
+  }
+
+  .header .header-actions .btn-primary {
+    order: -1;
+  }
 }

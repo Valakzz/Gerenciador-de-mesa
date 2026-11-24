@@ -188,12 +188,6 @@
   background: #f59e0b;
 }
 
-.inventory-text {
-  margin: 0;
-  color: var(--t-muted);
-  font-size: 0.9rem;
-}
-
 /* Movimentação rápida: operação, quantidade e botão numa linha. */
 .inventory-movement-form {
   display: grid;
@@ -288,7 +282,7 @@
 .inventory-form .inventory-check,
 .inventory-edit-form .inventory-check {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   color: var(--t-ink);
   font-size: 0.92rem;
@@ -297,6 +291,7 @@
 }
 
 .inventory-check input {
+  flex: 0 0 20px;
   width: 20px;
   min-height: 20px;
   height: 20px;
