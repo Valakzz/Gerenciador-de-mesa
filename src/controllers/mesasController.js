@@ -32,7 +32,7 @@ export const atualizarMesa = handle("Não foi possível atualizar a mesa", async
     response.json(await mesas.updateMesaStatus(mesaId, status));
 });
 
-const TABLE_AREAS = new Set(["salao", "varanda", "areia"]);
+const TABLE_AREAS = new Set(["salao", "areia"]);
 const TABLE_SHAPES = new Set(["quadrada", "redonda", "retangular"]);
 
 function parseMapCoordinate(value, field) {

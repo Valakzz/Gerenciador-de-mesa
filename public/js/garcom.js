@@ -102,7 +102,7 @@ function renderTables() {
     container.innerHTML = '<div class="empty">Nenhuma mesa cadastrada.</div>';
     return;
   }
-  const areas = { salao: 'Salão', varanda: 'Varanda', areia: 'Pé na areia' };
+  const areas = { salao: 'Salão', areia: 'Pé na areia' };
   const renderTable = (mesa) => {
     const visualState = tableVisualState(mesa);
     const stateLabel = tableStateLabel(mesa);

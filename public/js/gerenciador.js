@@ -156,7 +156,7 @@ async function adicionarMesa() {
 }
 
 // ===== GRADE DE MESAS (agrupada por área) =====
-const AREAS_MESA = { salao: 'Salão', varanda: 'Varanda', areia: 'Pé na areia' };
+const AREAS_MESA = { salao: 'Salão', areia: 'Pé na areia' };
 const ESTADOS_MESA = ['livre', 'ocupada', 'inativa', 'fechamento_pendente'];
 
 function formatarMinutos(minutos) {
@@ -987,9 +987,8 @@ const CHAVE_VISTA_MESAS = 'gerenciador-vista-mesas';
 const CHAVE_AREA_MESAS = 'gerenciador-area-mesas';
 // Retângulos (em % da planta) onde as mesas de cada área são distribuídas automaticamente.
 const LIMITES_AREA_MAPA = {
-    salao: { x0: 3, x1: 47, y0: 9, y1: 46 },
-    varanda: { x0: 51, x1: 97, y0: 9, y1: 36 },
-    areia: { x0: 1, x1: 99, y0: 60, y1: 82 }
+    salao: { x0: 3, x1: 85, y0: 9, y1: 35 },
+    areia: { x0: 1, x1: 99, y0: 46, y1: 90 }
 };
 let vistaMesas = 'grade';
 let areaFiltroMesas = 'todas';
@@ -1055,9 +1054,8 @@ function aplicarFiltroArea() {
 }
 
 /** Área da planta em que um ponto (em %) cai. */
-function areaDoPonto(x, y) {
-    if (y >= 49) return 'areia';
-    return x < 49 ? 'salao' : 'varanda';
+function areaDoPonto(_x, y) {
+    return y >= 37.5 ? 'areia' : 'salao';
 }
 
 /** Posição de cada mesa: a salva no banco ou uma vaga automática dentro da área. */

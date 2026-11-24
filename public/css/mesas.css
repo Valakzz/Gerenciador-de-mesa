@@ -7,8 +7,6 @@
 :root {
   /* Planta */
   --m-chao: #eef2f6;
-  --m-deck: #e7dccb;
-  --m-deck-linha: #d6c7b0;
   --m-areia: #f2e3bf;
   --m-areia-grao: #e4cf9c;
   --m-mar: #38a3c9;
@@ -413,26 +411,17 @@
 .mapa-area-salao {
   top: 3%;
   left: 2%;
-  width: 46%;
-  height: 44%;
+  width: 96%;
+  height: 33%;
   border: 2px solid var(--t-line-strong);
   background: var(--t-paper);
 }
 
-.mapa-area-varanda {
-  top: 3%;
-  left: 50%;
-  width: 48%;
-  height: 44%;
-  border: 2px dashed var(--m-deck-linha);
-  background: repeating-linear-gradient(90deg, var(--m-deck) 0 22px, var(--m-deck-linha) 22px 23px);
-}
-
 .mapa-area-areia {
-  top: 51%;
+  top: 39%;
   left: 0;
   width: 100%;
-  height: 49%;
+  height: 61%;
   border-radius: 0;
   background:
     radial-gradient(circle at 20% 30%, var(--m-areia-grao) 0 1.5px, transparent 2px) 0 0 / 26px 26px,
@@ -449,7 +438,7 @@
   right: 0;
   bottom: 0;
   left: 0;
-  height: 15%;
+  height: 8%;
   background: linear-gradient(180deg, var(--m-mar), var(--m-mar-fundo));
 }
 
@@ -494,13 +483,13 @@
 
 .mapa-balcao {
   position: absolute;
-  right: 3%;
-  bottom: 7%;
+  top: 22%;
+  right: 1.5%;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28%;
-  height: 10%;
+  width: 9%;
+  height: 68%;
   border-radius: 8px;
   background: var(--t-ink-2);
   color: #fff;

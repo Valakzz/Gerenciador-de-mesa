@@ -61,6 +61,6 @@ test("PostgreSQL + web API: área, formato e posição da mesa no mapa", { skip 
     assert.equal(invalid.response.status, 400, JSON.stringify(body));
   }
 
-  assert.equal((await put(id, { area: "varanda" }, "garcom")).response.status, 403);
-  assert.equal((await put(999999, { area: "varanda" })).response.status, 404);
+  assert.equal((await put(id, { area: "salao" }, "garcom")).response.status, 403);
+  assert.equal((await put(999999, { area: "salao" })).response.status, 404);
 });
