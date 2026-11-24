@@ -31,6 +31,19 @@
   --t-shadow: 0 1px 3px rgb(15 23 42 / 6%), 0 6px 16px -4px rgb(15 23 42 / 8%);
   --t-shadow-lg: 0 12px 32px -8px rgb(15 23 42 / 18%);
   --t-font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
+  --t-font-num: "Space Grotesk", var(--t-font);
+
+  /* Estados da mesa: as mesmas cores no gerenciador (grade e mapa) e no garçom.
+     livre = verde, ocupada = azul, inativa (30+ min sem pedido) = âmbar,
+     fechamento_pendente (conta impressa ou parcial) = vermelho. */
+  --estado-livre: #059669;
+  --estado-livre-soft: #ecfdf5;
+  --estado-ocupada: #2563eb;
+  --estado-ocupada-soft: #eff6ff;
+  --estado-inativa: #d97706;
+  --estado-inativa-soft: #fffbeb;
+  --estado-conta: #dc2626;
+  --estado-conta-soft: #fef2f2;
 
   /* Variáveis usadas pelos CSS de cada tela, remapeadas para a paleta única */
   --ink: var(--t-ink);
@@ -142,11 +155,6 @@ button:not(:disabled):active {
 .btn-primary {
   background: var(--t-brand);
   box-shadow: 0 6px 16px -6px rgb(5 150 105 / 60%);
-}
-
-.btn-warning {
-  background: var(--t-warn);
-  color: #fff;
 }
 
 .secondary,
@@ -288,59 +296,8 @@ header .sound-status {
   color: #b91c1c;
 }
 
-/* ===== Gerenciador: mapa de mesas ===== */
-.mesa-overview-stat strong {
-  font-weight: 800;
-}
+/* Grade e mapa de mesas do gerenciador: ver mesas.css */
 
-/* Contorno grosso e colorido em toda a volta: o estado da mesa é visto de longe. */
-.mesa-card {
-  border: 3px solid var(--t-line-strong);
-  border-top-width: 6px;
-  border-radius: var(--t-radius);
-  background: var(--t-paper);
-  box-shadow: var(--t-shadow);
-  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
-}
-
-.mesa-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--t-shadow-lg);
-}
-
-.mesa-card.mesa-estado-livre,
-.mesa-card.mesa-estado-livre:hover {
-  border: 3px solid #94a3b8;
-  border-top-width: 6px;
-  background: var(--t-paper);
-}
-
-.mesa-card.mesa-estado-ocupada,
-.mesa-card.mesa-estado-ocupada:hover {
-  border: 3px solid var(--t-brand);
-  border-top-width: 6px;
-  background: linear-gradient(180deg, var(--t-brand-soft) 0%, var(--t-paper) 70%);
-}
-
-.mesa-card.mesa-estado-inativa,
-.mesa-card.mesa-estado-inativa:hover {
-  border: 3px solid #f59e0b;
-  border-top-width: 6px;
-  background: linear-gradient(180deg, var(--t-warn-soft) 0%, var(--t-paper) 70%);
-}
-
-.mesa-card.mesa-estado-fechamento_pendente,
-.mesa-card.mesa-estado-fechamento_pendente:hover {
-  border: 3px solid var(--t-danger);
-  border-top-width: 6px;
-  background: linear-gradient(180deg, var(--t-danger-soft) 0%, var(--t-paper) 70%);
-}
-
-.mesa-header h2 {
-  font-weight: 700;
-}
-
-.mesa-info span:last-child,
 .cardapio-item .item-preco,
 .painel-total .total-valor {
   color: var(--t-brand-strong);
@@ -374,30 +331,6 @@ header .sound-status {
   border-color: #a7f3d0;
 }
 
-.mesa-status.ocupada {
-  background: #d1fae5;
-  color: #065f46;
-}
-
-.mesa-status.livre {
-  background: #f1f5f9;
-  color: #475569;
-}
-
-.mesa-status.inativa {
-  background: #fef3c7;
-  color: #92400e;
-}
-
-.mesa-status.fechamento_pendente {
-  background: #fee2e2;
-  color: #991b1b;
-}
-
-.status-ocupada {
-  color: var(--t-brand-strong);
-}
-
 .btn-acao {
   border-radius: var(--t-radius-sm);
   font-weight: 600;
@@ -425,10 +358,6 @@ header .sound-status {
 .pedido-card:has(.badge.pendente) { border-left-color: #f59e0b; }
 .pedido-card:has(.badge.em_preparo) { border-left-color: var(--t-info); }
 .pedido-card:has(.badge.pronto) { border-left-color: var(--t-brand); }
-
-.pedido-card.new-order {
-  box-shadow: 0 0 0 3px rgb(245 158 11 / 35%), var(--t-shadow);
-}
 
 /* Os cartões usam as classes de status em português. */
 .badge {
@@ -589,5 +518,54 @@ header .sound-status {
   *::after {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* ===== Cabeçalhos no celular =====
+ * Título em cima e ações numa única linha que rola de lado, em vez de
+ * duas ou três linhas de botões quebrados ocupando metade da tela.
+ * Vale para caixa e estoque (.page-header) e cozinha (.topbar); o gerenciador
+ * tem a mesma regra em mesas.css. O garçom tem cabeçalho próprio. */
+@media (max-width: 600px) {
+  .page-header,
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .page-header .header-actions,
+  .topbar .topbar-actions {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    margin-inline: -12px;
+    padding: 0 12px 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .page-header .header-actions::-webkit-scrollbar,
+  .topbar .topbar-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .page-header .header-actions > *,
+  .topbar .topbar-actions > * {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 8px 14px;
+    white-space: nowrap;
+  }
+
+  .topbar .topbar-actions .sound-status {
+    display: flex;
+    align-items: center;
+    padding-inline: 0;
+  }
+
+  /* A ação de sair fica no fim da linha, separada das demais. */
+  .topbar .topbar-actions .logout-button {
+    margin-left: auto;
   }
 }

@@ -173,6 +173,7 @@ export async function createOrder({ role, nicknameHeader, body, idempotencyKey: 
         if (previous) return { replayed: true, body: { ...previous, replayed: true } };
 
         const mesa = await getTableAndLock(client, mesaId);
+        if (!mesa.ativa) throw httpError("Esta mesa está desativada", 409);
         if (mesa.status === "livre") {
             await client.query("DELETE FROM mesa_impressoes WHERE mesa_id = $1", [mesaId]);
         }

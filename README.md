@@ -7,32 +7,34 @@ Este **Gerenciador de Mesas** foi desenvolvido inicialmente como um projeto para
 
 O sistema permite que atendentes controlem mesas, adicionem pedidos, visualizem o cardápio por categorias e imprimam contas em formato de nota fiscal térmica.
 
-
 ![alt text](docs/images/image.png)
-
 
 ---
 
 ## 🚀 Funcionalidades
 
 ### ✅ **Gerenciamento de Mesas**
+
 - Criar novas mesas (salvas automaticamente no banco de dados)
 - Visualizar status das mesas (Livre / Ocupada)
 - Listar todas as mesas disponíveis
 
 ### 📝 **Gerenciamento de Pedidos**
+
 - Adicionar itens do cardápio à mesa
 - Agrupar itens repetidos (aumenta a quantidade)
 - Remover itens individualmente
 - Atualizar status da mesa para "Ocupada" automaticamente
 
 ### 📋 **Cardápio Interativo**
+
 - Exibição do cardápio organizado por categorias
 - Filtro por categoria (Petiscos, Refeições, Frutos do Mar, Bebidas, Sobremesas, Porções, Extras)
 - Visualização de descrição e preço dos itens
 - Badge com quantidade de itens adicionados
 
 ### 🖨️ **Impressão de Conta**
+
 - Formato de nota fiscal térmica (80mm)
 - Layout profissional com cabeçalho, itens, totais e rodapé
 - Código de barras simulado
@@ -40,6 +42,7 @@ O sistema permite que atendentes controlem mesas, adicionem pedidos, visualizem 
 - Auto-impressão ao abrir a janela
 
 ### 💰 **Fechamento de Conta**
+
 - Salva pedidos no histórico
 - Registra forma de pagamento
 - Aplica descontos
@@ -49,17 +52,20 @@ O sistema permite que atendentes controlem mesas, adicionem pedidos, visualizem 
 - Libera a mesa após todas as unidades terem sido pagas ou canceladas
 
 ### 🔔 **Notificações**
+
 - Atualiza cozinha, pedidos do garçom, mesas e caixa em tempo real: o servidor avisa as telas por Server-Sent Events (`/api/eventos`) e elas buscam os dados novos. Uma verificação a cada 30 s cobre quedas de conexão.
 - Persiste eventos de pedido recebido e pedido pronto no PostgreSQL, com avisos visuais sem recarregar a página.
 - O botão **Ativar som** habilita alertas sonoros após a interação exigida pelos navegadores. Se áudio não estiver disponível, os avisos visuais continuam ativos.
 - Agrupa produtos idênticos e permite cancelar unidades sem apagar unidades já pagas.
 
 ### 📦 **Relatórios e estoque**
+
 - O caixa apresenta fechamentos diários por data, totais por forma de pagamento, descontos, garçons e valores recebidos/troco.
 - A tela `/estoque` permite que administradores cadastrem insumos, consultem saldos mínimos, registrem entradas, saídas e ajustes, e consultem o histórico.
 - O estoque é controlado manualmente. Não há baixa automática por venda, pois o sistema não mantém receitas nem vínculos entre produtos e insumos.
 
 ### 🥤 **Itens de entrega direta**
+
 - Produtos que não passam pela cozinha (ex.: bebidas) são lançados já como **entregues**. Isso é configurado no banco, não deduzido pelo nome do produto:
   - `categorias.entrega_direta = TRUE` vale para todos os produtos da categoria;
   - `comidas.entrega_direta` permite exceções por produto (`NULL` herda da categoria).
@@ -70,11 +76,13 @@ O sistema permite que atendentes controlem mesas, adicionem pedidos, visualizem 
 ## 🛠️ Tecnologias Utilizadas
 
 ### **Frontend**
+
 - **HTML5** - Estrutura do site
 - **CSS3** - Estilização e responsividade
 - **JavaScript (ES6+)** - Lógica do sistema, consumo de API
 
 ### **Backend**
+
 - **Node.js** - Ambiente de execução
 - **Express.js** - Framework para API REST
 - **PostgreSQL** - Banco de dados relacional
@@ -85,6 +93,7 @@ O sistema permite que atendentes controlem mesas, adicionem pedidos, visualizem 
 - **Dotenv** - Gerenciamento de variáveis de ambiente
 
 ### **Qualidade**
+
 - **node:test** - Testes unitários e de integração com PostgreSQL
 - **ESLint** - Análise estática (`npm run lint`)
 - **GitHub Actions** - CI com PostgreSQL de teste (`.github/workflows/ci.yml`)
@@ -97,21 +106,30 @@ O sistema permite que atendentes controlem mesas, adicionem pedidos, visualizem 
 
 | Tabela | Descrição |
 |--------|-----------|
+
 | `categorias` | Categorias dos produtos (ex: Petiscos, Refeições) |
+
 | `comidas` | Produtos do cardápio |
+
 | `mesas` | Mesas do restaurante |
+
 | `pedidos` | Cabeçalhos de pedidos ativos, vinculados a uma mesa e a um garçom |
+
 | `pedido_itens` | Produtos, quantidades, preço congelado e status de preparo |
+
 | `historico_pedidos` / `historico_itens` | Fechamentos e unidades efetivamente pagas |
+
 | `pagamentos_declarados` | Pagamentos aplicados, dinheiro recebido e troco |
+
 | `itens_estoque` / `movimentacoes_estoque` | Saldo manual de insumos e trilha de movimentações |
+
 | `pedidos_notificacoes` | Eventos persistidos de pedido recebido e pronto |
 
 ---
 
 ## 📁 Estrutura do Projeto
 
-```
+```md
 📂 gerenciador-de-mesas/
 ├── index.js                     # Inicialização HTTP e encerramento gracioso
 ├── src/
@@ -144,10 +162,12 @@ As rotas apenas aplicam autenticação e encaminham para os **controllers**, que
 Veja [docs/tokens-e-permissoes.md](docs/tokens-e-permissoes.md) para a diferença entre tokens, permissões e a migration necessária para uma base existente.
 
 ### **1. Pré-requisitos**
+
 - Node.js 20 ou superior
 - PostgreSQL 14+ (ou Docker, usando o `docker-compose.yml` do projeto)
 
 ### **2. Clonar o repositório e instalar dependências**
+
 ```bash
 git clone https://github.com/seu-usuario/gerenciador-mesas.git
 cd gerenciador-mesas
@@ -155,15 +175,19 @@ npm install
 ```
 
 ### **3. Configurar variáveis de ambiente**
+
 Copie `.env.example` para `.env` e preencha as credenciais do banco e os três tokens (`GARCOM_TOKEN`, `COZINHA_TOKEN`, `ADMIN_TOKEN`). O próprio arquivo traz o comando para gerar tokens aleatórios.
 
 ### **4. Banco de dados**
+
 Com Docker (opcional):
+
 ```bash
 docker compose up -d db
 ```
 
 Crie ou atualize o esquema e, se quiser, carregue o cardápio de exemplo:
+
 ```bash
 npm run db:migrate   # aplica as migrations pendentes de database/migrations
 npm run db:seed      # opcional: cardápio e 10 mesas de exemplo
@@ -174,13 +198,16 @@ As migrations aplicadas ficam registradas na tabela `schema_migrations`, então 
 Para criar uma alteração de banco, adicione um arquivo `database/migrations/NNN_descricao.sql` com o próximo número.
 
 ### **5. Iniciar o servidor**
+
 ```bash
 npm start      # produção
 npm run dev    # desenvolvimento: reinicia ao salvar e mostra logs legíveis
 ```
 
 ### **6. Acessar o sistema**
+
 O terminal mostra os endereços na rede local, por exemplo:
+
 - Garçom: `http://<ip>:8080/garcom`
 - Cozinha: `http://<ip>:8080/cozinha`
 - Gerenciador: `http://<ip>:8080/gerenciador`
@@ -197,6 +224,7 @@ Todas as rotas da API ficam sob o prefixo **`/api`** e exigem `Authorization: Be
 
 | Método | Rota | Descrição |
 |--------|------|-----------|
+
 | GET | `/api/food` | Lista os produtos ativos |
 | GET | `/api/food/:id` | Busca produto por ID |
 | GET | `/api/categorias` | Lista as categorias |
@@ -245,7 +273,9 @@ O CI (GitHub Actions) roda lint e todos os testes com PostgreSQL a cada push.
 ## 🎯 Funcionalidades em Destaque
 
 ### **Cardápio por Categorias**
+
 O cardápio é organizado em categorias para facilitar a navegação:
+
 - 🍤 Petiscos
 - 🍽️ Refeições
 - 🦐 Frutos do Mar
@@ -255,14 +285,18 @@ O cardápio é organizado em categorias para facilitar a navegação:
 - ➕ Extras
 
 ### **Painel de Controle**
+
 Ao selecionar uma mesa, o painel lateral exibe:
+
 - Status da mesa (Livre/Ocupada)
 - Lista completa de pedidos com quantidades
 - Total da conta
 - Botões para adicionar itens, imprimir e fechar conta
 
 ### **Impressão de Nota Fiscal**
+
 A impressão é otimizada para papel térmico de 80mm com:
+
 - Cabeçalho personalizado do restaurante
 - Listagem de itens com quantidades e preços
 - Cálculo de subtotal e total
@@ -276,17 +310,20 @@ A impressão é otimizada para papel térmico de 80mm com:
 ## 📸 Capturas de Tela
 
 ### **Tela Principal**
+
 ![Tela Principal](docs/images/image-3.png)
 
 ### **Cardápio com Categorias**
+
 ![Cardápio](docs/images/image-5.png)
 
 ### **Painel de Pedidos**
+
 ![Painel](docs/images/image-4.png)
 
 ### **Impressão de Nota**
-![Nota Fiscal](docs/images/image-6.png)
 
+![Nota Fiscal](docs/images/image-6.png)
 
 ---
 
@@ -296,7 +333,6 @@ A impressão é otimizada para papel térmico de 80mm com:
 - **Sara Rebeka** - Desenvolvedora - [GitHub](https://github.com/SaraRebeka)
 
 ---
-
 
 ## 🙏 Agradecimentos
 
@@ -308,16 +344,15 @@ A impressão é otimizada para papel térmico de 80mm com:
 ## 📞 Contato
 
 Para dúvidas ou sugestões, entre em contato:
-- Email: Alcindo189@email.com
+
+- Email: <Alcindo189@gmail.com>
 - GitHub: [Alcindo_Rebouças](https://github.com/AlcindoReboucas)
 
 ---
 
-**Desenvolvido para a disciplina de Web 2**
-
 ## Atendimento do garçom e autenticação local
 
-A tela mobile do garçom está em `http://localhost:8080/garcom`. A cozinha pode ser acessada em `http://localhost:8080/cozinha`. Ambas consomem a mesma API e o mesmo PostgreSQL.
+A tela mobile do garçom está em [`http://localhost:8080/garcom`](http://localhost:8080/garcom). A cozinha pode ser acessada em [`http://localhost:8080/cozinha`](http://localhost:8080/cozinha). Ambas consomem a mesma API e o mesmo PostgreSQL.
 
 Antes de usar, configure no `.env` apenas três tokens longos e diferentes: `GARCOM_TOKEN`, `COZINHA_TOKEN` e `ADMIN_TOKEN`. Garçom mantém as funções de atendimento e cozinha mantém as funções de preparo. O `ADMIN_TOKEN` atende caixa e gerência, incluindo administração de mesas, pedidos, fechamento e relatórios. Cada tela pede o token numa janela de login na primeira requisição e o mantém apenas na sessão da rota. O servidor valida o token bearer e determina o papel; valores de papel enviados pelo navegador não são aceitos como identidade. Não configure nem use `CAIXA_TOKEN` ou `GERENCIA_TOKEN`: essas funções agora pertencem ao administrador. Não compartilhe tokens entre usuários como se fossem contas individuais: este mecanismo autentica por função, não identifica individualmente funcionários e não substitui uma futura gestão de usuários/sessões.
 
@@ -328,7 +363,6 @@ No fluxo atual, o frontend envia uma chave idempotente por pedido; a chave e a r
 O servidor valida mesa, produto, quantidade, observação, papel do usuário e preço (sempre obtido do cardápio). Os itens, status da mesa e registro idempotente são gravados atomicamente. A cozinha consulta `GET /api/pedidos/ativos`; o garçom consulta os pedidos da mesa em `GET /api/pedidos/:mesaId`. As telas são avisadas de mudanças por Server-Sent Events e recarregam o estado ao reconectar.
 
 Para validar o fluxo: entre em `/garcom` com o `GARCOM_TOKEN`, escolha mesa/produtos, quantidade e observação, revise e envie. Em outra aba ou dispositivo, entre em `/cozinha` com `COZINHA_TOKEN`, inicie o preparo e marque o item como pronto. A tela do garçom deverá refletir o estado atualizado em instantes. Em rede local sem HTTPS, tokens bearer podem ser interceptados por alguém com acesso à rede; use uma rede confiável e prefira HTTPS para implantação real.
-
 
 ## Caixa e fechamento de conta
 

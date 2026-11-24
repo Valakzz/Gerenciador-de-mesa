@@ -125,59 +125,122 @@ header small {
   font-size: 1.15rem;
 }
 
+/* ===== Mesas (mesmo cartão e cores do gerenciador; cores --estado-* em theme.css) ===== */
 .mesas {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 18px;
+}
+
+.mesas-area-titulo {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 0.98rem;
+}
+
+.mesas-area-titulo small {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.mesas-area-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
   gap: 10px;
 }
 
 .mesa {
-  min-height: 94px;
-  padding: 14px;
-  border: 2px solid transparent;
+  --c: var(--estado-livre);
+  --cs: var(--estado-livre-soft);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 104px;
+  padding: 12px 12px 12px 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--paper);
   color: var(--ink);
+  font-weight: 400;
   text-align: left;
   box-shadow: 0 2px 10px rgb(0 0 0 / 8%);
+  -webkit-tap-highlight-color: transparent;
 }
 
-.mesa strong,
-.mesa span {
-  display: block;
+.mesa::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--c);
 }
 
-.mesa span {
-  margin-top: 4px;
+.mesa:active {
+  transform: scale(0.98);
+}
+
+.mesa.mesa-estado-livre { background: var(--estado-livre-soft); }
+.mesa.mesa-estado-ocupada { --c: var(--estado-ocupada); --cs: var(--estado-ocupada-soft); }
+.mesa.mesa-estado-inativa { --c: var(--estado-inativa); --cs: var(--estado-inativa-soft); }
+.mesa.mesa-estado-fechamento_pendente { --c: var(--estado-conta); --cs: var(--estado-conta-soft); }
+
+.mesa-topo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.mesa-num {
+  display: flex;
+  flex-direction: column;
+  font: 700 1.5rem/1 var(--t-font-num, system-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.mesa-num small {
+  margin-bottom: 2px;
   color: var(--muted);
-  font-size: 0.85rem;
+  font: 600 0.66rem/1.2 system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
-.mesa.ocupada {
-  border-color: var(--manager-green);
-  background: #ecfdf3;
+.mesa-selo {
+  max-width: 100%;
+  padding: 3px 8px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+  border-radius: 999px;
+  background: var(--cs);
+  color: var(--c);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.mesa.livre {
-  border-color: #98a2b3;
-  background: #f2f4f7;
+.mesa-detalhe {
+  color: var(--muted);
+  font-size: 0.8rem;
 }
 
-.mesa.inativa {
-  border-color: #fdb022;
-  background: #fffaeb;
-}
-
-.mesa.fechamento_pendente {
-  border-color: #d92d20;
-  background: #fef3f2;
+.mesa.mesa-estado-inativa .mesa-detalhe {
+  color: var(--estado-inativa);
+  font-weight: 600;
 }
 
 .mesa-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 14px;
-  margin: 12px 0;
+  margin: 14px 0;
   color: var(--muted);
   font-size: 0.8rem;
 }
@@ -194,10 +257,11 @@ header small {
   border-radius: 50%;
 }
 
-.legend-dot.free { background: #98a2b3; }
-.legend-dot.occupied { background: #12b76a; }
-.legend-dot.closing { background: #d92d20; }
-.legend-dot.inactive { background: #fdb022; }
+.legend-dot.free { background: var(--estado-livre); }
+.legend-dot.occupied { background: var(--estado-ocupada); }
+.legend-dot.closing { background: var(--estado-conta); }
+.legend-dot.inactive { background: var(--estado-inativa); }
+
 
 .primary,
 .secondary {
@@ -233,11 +297,6 @@ header small {
 .sound-status {
   color: #cbd5e1;
   font-size: 0.72rem;
-}
-
-.sound-toggle {
-  min-height: 38px;
-  padding: 7px 9px;
 }
 
 @media (max-width: 480px) {
@@ -388,7 +447,37 @@ textarea {
   background: #eaf0f8;
   font-size: 0.78rem;
   font-weight: 700;
-  border: 3px solid #1a6de1;
+}
+
+/* Selo do estado da mesa aberta: mesmas cores da lista de mesas */
+#tableStatus {
+  border: 1px solid var(--t-line-strong);
+  background: var(--t-paper);
+  color: var(--t-ink-2);
+}
+
+#tableStatus[data-estado="livre"] {
+  border-color: var(--estado-livre);
+  background: var(--estado-livre-soft);
+  color: var(--estado-livre);
+}
+
+#tableStatus[data-estado="ocupada"] {
+  border-color: var(--estado-ocupada);
+  background: var(--estado-ocupada-soft);
+  color: var(--estado-ocupada);
+}
+
+#tableStatus[data-estado="inativa"] {
+  border-color: var(--estado-inativa);
+  background: var(--estado-inativa-soft);
+  color: #92400e;
+}
+
+#tableStatus[data-estado="fechamento_pendente"] {
+  border-color: var(--estado-conta);
+  background: var(--estado-conta-soft);
+  color: var(--estado-conta);
 }
 
 .status.pendente {

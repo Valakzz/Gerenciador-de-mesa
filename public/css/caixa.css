@@ -410,7 +410,8 @@ label {
 }
 
 input,
-select {
+select,
+textarea {
   width: 100%;
   min-height: 46px;
   padding: 10px 12px;
@@ -477,23 +478,47 @@ input.item-selection,
     align-items: start;
   }
 
-  @media (max-width: 520px) {
-    .header-actions {
-      flex-direction: column;
-    }
-
-    .header-actions button {
-      min-height: 38px;
-      padding: 7px 10px;
-    }
-  }
-
   .form-row {
     grid-template-columns: 1fr 1fr;
   }
 }
 
+/* Rótulo em cima, campo embaixo (antes a descrição ficava espremida ao lado do texto) */
+.inventory-form label,
+.inventory-edit-form label,
+.inventory-movement-form label {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+
+.inventory-form textarea,
+.inventory-edit-form textarea {
+  font: inherit;
+  resize: vertical;
+}
+
+@media (max-width: 520px) {
+  header {
+    flex-wrap: wrap;
+  }
+
+  .header-actions {
+    flex-wrap: wrap;
+  }
+
+  .header-actions button {
+    min-height: 40px;
+    padding: 7px 12px;
+  }
+}
+
 @media (max-width: 680px) {
+  /* No celular a consulta do estoque vem antes do cadastro, que é menos frequente */
+  .inventory-layout > .panel:last-child {
+    order: -1;
+  }
+
   .shell {
     padding: 8px 8px calc(18px + env(safe-area-inset-bottom));
   }

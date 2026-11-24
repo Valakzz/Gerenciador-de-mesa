@@ -866,7 +866,12 @@ byId('accounts').addEventListener('click', (event) => {
   const button = event.target.closest('[data-account-id]');
   if (!button) return;
   setReportOpen(false);
-  loadDetail(button.dataset.accountId);
+  loadDetail(button.dataset.accountId).then(() => {
+    // Em telas de uma coluna o detalhe fica abaixo da lista: leva o usuário até ele.
+    if (window.matchMedia('(max-width: 759px)').matches) {
+      byId('detailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
 });
 byId('refresh').addEventListener('click', () => Promise.all([loadAccounts(), loadCashReport()]));
 byId('reportPeriod').addEventListener('change', () => {

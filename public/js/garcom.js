@@ -83,25 +83,53 @@ async function loadTables() {
 }
 
 // Renderiza as mesas e indica visualmente se estão ocupadas ou livres.
+function tableVisualState(mesa) {
+  return mesa.estado_visual || (mesa.status === 'ocupada' ? 'ocupada' : 'livre');
+}
+
+function tableStateLabel(mesa) {
+  return {
+    livre: 'Livre',
+    ocupada: 'Ocupada',
+    inativa: 'Parada 30+ min',
+    fechamento_pendente: mesa.conta_impressa ? 'Conta impressa' : 'Pagamento parcial'
+  }[tableVisualState(mesa)] || 'Livre';
+}
+
 function renderTables() {
   const container = element('tables');
   if (!state.mesas.length) {
     container.innerHTML = '<div class="empty">Nenhuma mesa cadastrada.</div>';
     return;
   }
-  container.innerHTML = state.mesas.map((mesa) => {
-    const visualState = mesa.estado_visual || (mesa.status === 'ocupada' ? 'ocupada' : 'livre');
-    const stateLabel = {
-      livre: 'Livre',
-      ocupada: 'Ocupada',
-      inativa: `Sem pedidos há ${Number(mesa.minutos_sem_pedido)} min`,
-      fechamento_pendente: 'Conta impressa / parcial'
-    }[visualState] || 'Livre';
+  const areas = { salao: 'Salão', varanda: 'Varanda', areia: 'Pé na areia' };
+  const renderTable = (mesa) => {
+    const visualState = tableVisualState(mesa);
+    const stateLabel = tableStateLabel(mesa);
+    const minutes = mesa.minutos_sem_pedido;
+    const detail = visualState === 'livre'
+      ? 'Toque para abrir'
+      : minutes === null || minutes === undefined ? 'Com pedidos' : `Último pedido há ${Number(minutes)} min`;
     return `
-    <button class="mesa ${visualState}" type="button" data-table-id="${Number(mesa.id)}">
-      <strong>Mesa ${escapeHtml(mesa.numero)}</strong>
-      <span>${escapeHtml(stateLabel)}</span>
+    <button class="mesa mesa-estado-${visualState}" type="button" data-table-id="${Number(mesa.id)}"
+      aria-label="Mesa ${escapeHtml(mesa.numero)}, ${escapeHtml(stateLabel)}">
+      <span class="mesa-topo">
+        <span class="mesa-num"><small>Mesa</small>${escapeHtml(mesa.numero)}</span>
+        <span class="mesa-selo">${escapeHtml(stateLabel)}</span>
+      </span>
+      <span class="mesa-detalhe">${escapeHtml(detail)}</span>
     </button>
+  `;
+  };
+  container.innerHTML = Object.keys(areas).map((area) => {
+    const tables = state.mesas.filter((mesa) => (areas[mesa.area] ? mesa.area : 'salao') === area);
+    if (!tables.length) return '';
+    const free = tables.filter((mesa) => mesa.estado_visual === 'livre').length;
+    return `
+    <section class="mesas-area">
+      <h3 class="mesas-area-titulo">${areas[area]} <small>${free} de ${tables.length} livres</small></h3>
+      <div class="mesas-area-grid">${tables.map(renderTable).join('')}</div>
+    </section>
   `;
   }).join('');
 }
@@ -212,7 +240,8 @@ async function refreshTableOrders() {
     state.mesa = state.mesas.find((table) => Number(table.id) === Number(state.mesa.id)) || state.mesa;
     state.pedidos = await ordersResponse.json();
     renderOrders();
-    element('tableStatus').textContent = state.mesa.status === 'ocupada' ? 'Ocupada' : 'Livre';
+    element('tableStatus').textContent = tableStateLabel(state.mesa);
+    element('tableStatus').dataset.estado = tableVisualState(state.mesa);
     setConnection(`Atualizado às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`);
   } catch (error) {
     setConnection('Reconectando...', true);

@@ -78,6 +78,7 @@ window.subscribeToChanges(async () => {
 
 // ===== FUNÇÃO PARA CARREGAR MESAS DO BANCO =====
 async function carregarMesas() {
+    const desativadasCarregadas = carregarMesasDesativadas();
     const versaoSelecao = versaoSelecaoImpressao;
     const container = document.getElementById('mesas');
     const message = document.getElementById('managerMessage');
@@ -96,13 +97,20 @@ async function carregarMesas() {
         message.textContent = '';
         atualizarResumoMesas(mesas);
         container.innerHTML = '';
-        if (mesas.length === 0) {
+        await desativadasCarregadas;
+        if (mesas.length === 0 && mesasDesativadas.length === 0) {
+            // Banco novo: cria a primeira mesa. Com mesas desativadas/áreas fechadas, não.
             await adicionarMesa();
+        } else if (mesas.length === 0) {
+            container.innerHTML = '<div class="loading">Todas as mesas estão desativadas. Reabra uma área ou reative uma mesa em "Organizar mapa".</div>';
+            renderizarMapaMesas();
         } else {
-            mesas.forEach(mesa => criarMesaHTML(mesa));
+            renderizarGradeMesas(mesas);
+            renderizarMapaMesas();
             if (selectedMesaId !== null) {
                 mesaSelecionada = document.querySelector(`#mesas [data-id="${selectedMesaId}"]`);
                 if (isMenuOpen) mesaAtualParaPedido = mesaSelecionada;
+                marcarMesaSelecionada(mesaSelecionada ? selectedMesaId : null);
                 if (mesaSelecionada && !isMenuOpen && !isCheckoutOpen) {
                     await abrirMesa(mesaSelecionada);
                 }
@@ -123,6 +131,7 @@ async function carregarMesas() {
 function proximoNumeroMesa() {
     const usados = new Set([...document.querySelectorAll('#mesas .mesa-card')]
         .map((card) => Number(card.dataset.numero)));
+    // Números de mesas desativadas ficam livres: criar a mesa reativa a antiga.
     let numero = 1;
     while (usados.has(numero)) numero += 1;
     return numero;
@@ -146,43 +155,97 @@ async function adicionarMesa() {
     }
 }
 
-// ===== FUNÇÃO PARA CRIAR MESA NO HTML =====
-function criarMesaHTML(mesa) {
-    const container = document.getElementById('mesas');
+// ===== GRADE DE MESAS (agrupada por área) =====
+const AREAS_MESA = { salao: 'Salão', varanda: 'Varanda', areia: 'Pé na areia' };
+const ESTADOS_MESA = ['livre', 'ocupada', 'inativa', 'fechamento_pendente'];
+
+function formatarMinutos(minutos) {
+    if (minutos < 60) return `${minutos} min`;
+    return `${Math.floor(minutos / 60)}h${String(minutos % 60).padStart(2, '0')}`;
+}
+
+function rotuloEstadoMesa(section) {
+    const estado = section.dataset.estadoVisual;
+    if (estado === 'fechamento_pendente') {
+        return section.dataset.impressa === 'true' ? 'Conta impressa' : 'Pagamento parcial';
+    }
+    return { livre: 'Livre', ocupada: 'Ocupada', inativa: 'Parada 30+ min' }[estado] || 'Livre';
+}
+
+/** Redesenha o conteúdo do cartão a partir do que está em section.dataset. */
+function desenharCartaoMesa(section) {
+    const estado = section.dataset.estadoVisual;
+    const itens = Number(section.dataset.itens || 0);
+    const total = Number(section.dataset.total || 0);
+    const minutos = section.dataset.minutosSemPedido === '' ? null : Number(section.dataset.minutosSemPedido);
+    section.classList.remove(...ESTADOS_MESA.map((nome) => `mesa-estado-${nome}`));
+    section.classList.add(`mesa-estado-${estado}`);
+    section.setAttribute('aria-label', `Mesa ${section.dataset.numero}, ${rotuloEstadoMesa(section)}`);
+    const rodape = estado === 'livre'
+        ? '<span class="mesa-acao">Abrir mesa →</span>'
+        : `<span class="mesa-tempo" title="Tempo desde o último pedido">${minutos !== null ? `há ${formatarMinutos(minutos)}` : ''}</span>
+           <span class="mesa-total">${formatMoney(total)}</span>`;
+    section.innerHTML = `
+        <div class="mesa-header">
+            <h2><span class="mesa-rotulo">Mesa</span> <span class="mesa-numero">${escaparHtml(section.dataset.numero)}</span></h2>
+            <span class="mesa-status">${rotuloEstadoMesa(section)}</span>
+        </div>
+        <div class="mesa-meta">
+            <span>${itens > 0 ? `${itens} ${itens === 1 ? 'item' : 'itens'}` : 'Sem pedidos'}</span>
+        </div>
+        <div class="mesa-rodape">${rodape}</div>
+    `;
+}
+
+function criarMesaHTML(mesa, grid) {
     const novaMesa = document.createElement('section');
-    novaMesa.className = `mesa-card mesa-estado-${mesa.estado_visual || (mesa.status === 'ocupada' ? 'ocupada' : 'livre')}`;
+    novaMesa.className = 'mesa-card';
+    novaMesa.tabIndex = 0;
+    novaMesa.setAttribute('role', 'button');
     novaMesa.dataset.id = mesa.id;
     novaMesa.dataset.numero = mesa.numero;
+    novaMesa.dataset.area = AREAS_MESA[mesa.area] ? mesa.area : 'salao';
+    novaMesa.dataset.formato = mesa.formato || 'quadrada';
+    novaMesa.dataset.mapaX = mesa.mapa_x ?? '';
+    novaMesa.dataset.mapaY = mesa.mapa_y ?? '';
     novaMesa.dataset.estadoVisual = mesa.estado_visual || (mesa.status === 'ocupada' ? 'ocupada' : 'livre');
     novaMesa.dataset.minutosSemPedido = mesa.minutos_sem_pedido ?? '';
     novaMesa.dataset.ultimoPedido = mesa.ultimo_pedido || '';
     novaMesa.dataset.impressa = String(Boolean(mesa.conta_impressa));
     novaMesa.dataset.fechamentoParcial = String(Boolean(mesa.fechamento_parcial));
+    novaMesa.dataset.itens = Number(mesa.itens_abertos || 0);
+    novaMesa.dataset.total = Number(mesa.total_aberto || 0);
     novaMesa.pedidos = [];
-    const estadoLabel = {
-        livre: 'Livre',
-        ocupada: 'Ocupada',
-        inativa: 'Sem pedido 30+ min',
-        fechamento_pendente: 'Impressa / parcial'
-    }[novaMesa.dataset.estadoVisual] || 'Livre';
-    novaMesa.innerHTML = `
-        <div class="mesa-header">
-            <h2>Mesa ${escaparHtml(mesa.numero)}</h2>
-            <span class="mesa-status ${novaMesa.dataset.estadoVisual}">● ${estadoLabel}</span>
-        </div>
-        <div class="mesa-info">
-            <span>${Number(mesa.itens_abertos || 0)} itens</span>
-            <span>${formatMoney(mesa.total_aberto || 0)}</span>
-        </div>
-        <span class="mesa-info-extra">${mesa.estado_visual === 'inativa'
-        ? `Sem novos pedidos há ${Number(mesa.minutos_sem_pedido)} minutos`
-        : mesa.conta_impressa ? 'Conta impressa'
-            : mesa.fechamento_parcial ? 'Fechamento parcial registrado' : '&nbsp;'}</span>
-    `;
-    novaMesa.onclick = function () {
-        abrirMesa(this);
-    };
-    container.appendChild(novaMesa);
+    desenharCartaoMesa(novaMesa);
+    novaMesa.addEventListener('click', () => selecionarMesaPeloUsuario(novaMesa));
+    novaMesa.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            selecionarMesaPeloUsuario(novaMesa);
+        }
+    });
+    grid.appendChild(novaMesa);
+}
+
+function renderizarGradeMesas(mesas) {
+    const container = document.getElementById('mesas');
+    container.innerHTML = '';
+    for (const area of Object.keys(AREAS_MESA)) {
+        const daArea = mesas.filter((mesa) => (AREAS_MESA[mesa.area] ? mesa.area : 'salao') === area);
+        if (!daArea.length) continue;
+        const grupo = document.createElement('div');
+        grupo.className = 'mesas-grupo';
+        grupo.dataset.area = area;
+        const livres = daArea.filter((mesa) => mesa.estado_visual === 'livre').length;
+        grupo.innerHTML = `
+            <div class="mesas-grupo-titulo"><h3>${AREAS_MESA[area]}</h3><small>${livres} de ${daArea.length} livres</small></div>
+            <div class="mesas-grid"></div>
+        `;
+        const grid = grupo.querySelector('.mesas-grid');
+        daArea.forEach((mesa) => criarMesaHTML(mesa, grid));
+        container.appendChild(grupo);
+    }
+    aplicarFiltroArea();
 }
 
 function atualizarResumoMesas(mesas) {
@@ -209,6 +272,7 @@ async function abrirMesa(section) {
         gruposExpandidos = new Set();
     }
     mesaSelecionada = section;
+    marcarMesaSelecionada(mesaIdAtual);
 
     // Carrega os pedidos do banco
     try {
@@ -430,26 +494,13 @@ function atualizarTotalSelecionado(painel, pedidos) {
 // ===== ATUALIZAR STATUS VISUAL DA MESA =====
 function atualizarStatusMesa(section) {
     if (!section) return;
-    const statusEl = section.querySelector('.mesa-status');
-    const infoEl = section.querySelector('.mesa-info');
     const qtd = (section.pedidos || []).reduce((soma, pedido) => soma + Number(pedido.quantidade || 0), 0);
     const total = section.pedidos?.reduce((acc, p) => acc + (p.preco * p.quantidade), 0) || 0;
-    const estadoVisual = qtd > 0 ? section.dataset.estadoVisual || 'ocupada' : 'livre';
-    section.classList.remove('mesa-estado-livre', 'mesa-estado-ocupada', 'mesa-estado-inativa', 'mesa-estado-fechamento_pendente');
-    section.classList.add(`mesa-estado-${estadoVisual}`);
-    if (statusEl) {
-        const labels = {
-            livre: '● Livre',
-            ocupada: '● Ocupada',
-            inativa: '● Sem pedidos 30+ min',
-            fechamento_pendente: '● Impressa / parcial'
-        };
-        statusEl.textContent = labels[estadoVisual] || labels.ocupada;
-        statusEl.className = `mesa-status ${estadoVisual}`;
-    }
-    if (infoEl) {
-        infoEl.innerHTML = `<span>${Number(qtd)} itens</span><span>${formatMoney(total)}</span>`;
-    }
+    section.dataset.itens = qtd;
+    section.dataset.total = total;
+    section.dataset.estadoVisual = qtd > 0 ? section.dataset.estadoVisual || 'ocupada' : 'livre';
+    desenharCartaoMesa(section);
+    renderizarMapaMesas();
 }
 
 // ===== FUNÇÕES DO CARDÁPIO =====
@@ -837,6 +888,7 @@ function fecharPainel() {
         </div>
     `;
     mesaSelecionada = null;
+    marcarMesaSelecionada(null);
 }
 
 // ===== IMPRIMIR CONTA =====
@@ -912,6 +964,16 @@ document.addEventListener('click', (event) => {
         case 'imprimir-conta': imprimirConta(); break;
         case 'fechar-conta': fecharConta(); break;
         case 'voltar-mesa': if (mesaSelecionada) abrirMesa(mesaSelecionada); break;
+        case 'trocar-vista': mostrarVistaMesas(alvo.dataset.vista); break;
+        case 'filtrar-area': filtrarAreaMesas(alvo.dataset.area); break;
+        case 'organizar-mapa': alternarOrganizarMapa(); break;
+        case 'desfazer-mapa': desfazerLayoutMapa(); break;
+        case 'mapa-formato': trocarFormatoMesaEditando(alvo.dataset.formato); break;
+        case 'mapa-posicao-auto': voltarPosicaoAutomatica(); break;
+        case 'mapa-fechar-editor': fecharEditorMapa(); break;
+        case 'mapa-desativar': desativarMesaEditando(); break;
+        case 'reativar-mesa': reativarMesa(alvo.dataset.id); break;
+        case 'alternar-area': alternarArea(alvo.dataset.area); break;
         default: break;
     }
 });
@@ -920,3 +982,733 @@ document.addEventListener('change', (event) => {
     const campo = event.target.closest('[data-rascunho-campo]');
     if (campo) atualizarItemRascunho(Number(campo.dataset.index), campo.dataset.rascunhoCampo, campo.value);
 });
+// ===== VISTAS: GRADE / MAPA, FILTRO POR ÁREA E ORGANIZAÇÃO DO MAPA =====
+const CHAVE_VISTA_MESAS = 'gerenciador-vista-mesas';
+const CHAVE_AREA_MESAS = 'gerenciador-area-mesas';
+// Retângulos (em % da planta) onde as mesas de cada área são distribuídas automaticamente.
+const LIMITES_AREA_MAPA = {
+    salao: { x0: 3, x1: 47, y0: 9, y1: 46 },
+    varanda: { x0: 51, x1: 97, y0: 9, y1: 36 },
+    areia: { x0: 1, x1: 99, y0: 60, y1: 82 }
+};
+let vistaMesas = 'grade';
+let areaFiltroMesas = 'todas';
+let organizandoMapa = false;
+let arrastandoMesa = false;
+
+function lerPreferencia(chave) {
+    try { return localStorage.getItem(chave); } catch { return null; }
+}
+
+function salvarPreferencia(chave, valor) {
+    try { localStorage.setItem(chave, valor); } catch { /* navegação privada */ }
+}
+
+function cartoesDeMesa() {
+    return [...document.querySelectorAll('#mesas .mesa-card')];
+}
+
+function selecionarMesaPeloUsuario(section) {
+    abrirMesa(section);
+    // Em telas estreitas o painel fica abaixo das mesas: leva o usuário até ele.
+    if (window.matchMedia('(max-width: 1024px)').matches) {
+        document.getElementById('painel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+}
+
+function marcarMesaSelecionada(mesaId) {
+    document.querySelectorAll('.mesa-card.is-selecionada, .mapa-mesa.is-selecionada')
+        .forEach((elemento) => elemento.classList.remove('is-selecionada'));
+    if (mesaId === null || mesaId === undefined) return;
+    document.querySelector(`#mesas [data-id="${Number(mesaId)}"]`)?.classList.add('is-selecionada');
+    document.querySelector(`#mesasMapaMesas [data-mesa-id="${Number(mesaId)}"]`)?.classList.add('is-selecionada');
+}
+
+function mostrarVistaMesas(vista) {
+    vistaMesas = vista === 'mapa' ? 'mapa' : 'grade';
+    document.querySelectorAll('[data-action="trocar-vista"]').forEach((botao) => {
+        botao.setAttribute('aria-pressed', String(botao.dataset.vista === vistaMesas));
+    });
+    document.getElementById('mesas').hidden = vistaMesas !== 'grade';
+    document.getElementById('mesasMapaWrap').hidden = vistaMesas !== 'mapa';
+    document.getElementById('btnOrganizarMapa').hidden = vistaMesas !== 'mapa';
+    if (vistaMesas !== 'mapa' && organizandoMapa) alternarOrganizarMapa();
+    salvarPreferencia(CHAVE_VISTA_MESAS, vistaMesas);
+}
+
+function filtrarAreaMesas(area) {
+    areaFiltroMesas = AREAS_MESA[area] ? area : 'todas';
+    salvarPreferencia(CHAVE_AREA_MESAS, areaFiltroMesas);
+    aplicarFiltroArea();
+}
+
+function aplicarFiltroArea() {
+    document.querySelectorAll('[data-action="filtrar-area"]').forEach((botao) => {
+        botao.setAttribute('aria-pressed', String(botao.dataset.area === areaFiltroMesas));
+    });
+    document.querySelectorAll('#mesas .mesas-grupo').forEach((grupo) => {
+        grupo.hidden = areaFiltroMesas !== 'todas' && grupo.dataset.area !== areaFiltroMesas;
+    });
+    document.querySelectorAll('#mesasMapaMesas .mapa-mesa').forEach((pino) => {
+        pino.classList.toggle('is-filtrada', areaFiltroMesas !== 'todas' && pino.dataset.area !== areaFiltroMesas);
+    });
+}
+
+/** Área da planta em que um ponto (em %) cai. */
+function areaDoPonto(x, y) {
+    if (y >= 49) return 'areia';
+    return x < 49 ? 'salao' : 'varanda';
+}
+
+/** Posição de cada mesa: a salva no banco ou uma vaga automática dentro da área. */
+// Tamanho aproximado de cada formato no mapa, em % da planta (largura, altura), com folga.
+// Espelha mesas.css: largura em % da largura; a altura converte pela proporção 16:10.5.
+const TAMANHO_FORMATO_MAPA = {
+    quadrada: { w: 8.5, h: (8.5 / 1.2) * (16 / 10.5) },
+    redonda: { w: 7, h: 7 * (16 / 10.5) },
+    retangular: { w: 12.5, h: (12.5 / 2) * (16 / 10.5) }
+};
+const FOLGA_MAPA = 1.2; // % entre mesas
+
+function tamanhoNoMapa(cartao) {
+    const base = TAMANHO_FORMATO_MAPA[cartao.dataset.formato] || TAMANHO_FORMATO_MAPA.quadrada;
+    // Na areia o guarda-sol (10.5% de largura) ocupa mais que a mesa.
+    if (cartao.dataset.area === 'areia') return { w: Math.max(base.w, 10.5), h: Math.max(base.h, 10.5 * (16 / 10.5)) };
+    return base;
+}
+
+function sobrepoeNoMapa(a, b) {
+    return Math.abs(a.x - b.x) < (a.w + b.w) / 2 + FOLGA_MAPA && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + FOLGA_MAPA;
+}
+
+/** Centros de uma grade com `total` vagas dentro da área (linhas desencontradas na areia). */
+function vagasDaArea(area, total) {
+    const limite = LIMITES_AREA_MAPA[area];
+    const largura = limite.x1 - limite.x0;
+    const altura = limite.y1 - limite.y0;
+    // A planta é mais larga que alta (16:10.5): corrige a proporção ao escolher colunas.
+    const proporcao = (largura * 16) / (altura * 10.5);
+    const colunas = Math.max(1, Math.min(total, Math.round(Math.sqrt(total * proporcao))));
+    const linhas = Math.max(1, Math.ceil(total / colunas));
+    const vagas = [];
+    for (let indice = 0; indice < total; indice += 1) {
+        const coluna = indice % colunas;
+        const linha = Math.floor(indice / colunas);
+        const deslocamento = area === 'areia' && linha % 2 ? 0.5 : 0;
+        vagas.push({
+            x: limite.x0 + (largura * Math.min(coluna + 0.5 + deslocamento, colunas)) / (colunas + (area === 'areia' && linhas > 1 ? 0.5 : 0)),
+            y: limite.y0 + (altura * (linha + 0.5)) / linhas,
+            celula: { w: largura / colunas, h: altura / linhas }
+        });
+    }
+    return vagas;
+}
+
+/**
+ * Posição de cada mesa: a salva no banco ou uma vaga automática dentro da área.
+ * As vagas automáticas desviam das mesas que já têm posição salva: a grade vai
+ * ganhando vagas até sobrar espaço livre para todas (sem encolher abaixo do
+ * tamanho de uma mesa). Se não couber, usa a grade simples.
+ */
+function calcularPosicoesMapa(cartoes) {
+    const posicoes = new Map();
+    for (const cartao of cartoes) {
+        if (cartao.dataset.mapaX !== '') {
+            posicoes.set(cartao.dataset.id, { x: Number(cartao.dataset.mapaX), y: Number(cartao.dataset.mapaY) });
+        }
+    }
+    for (const area of Object.keys(AREAS_MESA)) {
+        const semPosicao = cartoes.filter((c) => c.dataset.area === area && c.dataset.mapaX === '');
+        if (semPosicao.length === 0) continue;
+        // Mesas fixas de qualquer área contam: uma mesa arrastada pode ficar na borda de outra área.
+        const fixas = cartoes
+            .filter((c) => c.dataset.mapaX !== '')
+            .map((c) => ({ ...posicoes.get(c.dataset.id), ...tamanhoNoMapa(c) }));
+        const maior = semPosicao.reduce((acc, c) => {
+            const t = tamanhoNoMapa(c);
+            return { w: Math.max(acc.w, t.w), h: Math.max(acc.h, t.h) };
+        }, { w: 0, h: 0 });
+        // 1) Grade que vai ganhando vagas: fica com a que deixa mais vagas livres.
+        let melhores = [];
+        for (let total = semPosicao.length; total <= semPosicao.length + fixas.length * 4 + 4; total += 1) {
+            const vagas = vagasDaArea(area, total);
+            if (vagas[0].celula.w < maior.w + FOLGA_MAPA || vagas[0].celula.h < maior.h + FOLGA_MAPA) break;
+            const livres = vagas.filter((vaga) => !fixas.some((fixa) => sobrepoeNoMapa({ ...vaga, ...maior }, fixa)));
+            if (livres.length > melhores.length) melhores = livres;
+            if (livres.length >= semPosicao.length) break;
+        }
+        // 2) As que não couberam procuram o primeiro ponto livre numa grade fina da área.
+        const ocupadas = [...fixas];
+        const limite = LIMITES_AREA_MAPA[area];
+        semPosicao.forEach((cartao, indice) => {
+            const tamanho = tamanhoNoMapa(cartao);
+            let ponto = melhores[indice];
+            if (ponto && ocupadas.some((o) => sobrepoeNoMapa({ ...ponto, ...tamanho }, o))) ponto = null;
+            if (!ponto) {
+                for (let y = limite.y0 + tamanho.h / 2; !ponto && y <= limite.y1; y += PASSO_MAPA_Y) {
+                    for (let x = limite.x0 + tamanho.w / 2; x <= limite.x1 - tamanho.w / 2; x += PASSO_MAPA_X) {
+                        if (!ocupadas.some((o) => sobrepoeNoMapa({ x, y, ...tamanho }, o))) {
+                            ponto = { x, y };
+                            break;
+                        }
+                    }
+                }
+            }
+            // Sem espaço livre algum: usa a grade simples (pode encostar; o usuário arrasta).
+            if (!ponto) ponto = vagasDaArea(area, semPosicao.length)[indice];
+            ocupadas.push({ x: ponto.x, y: ponto.y, ...tamanho });
+            posicoes.set(cartao.dataset.id, { x: ponto.x, y: ponto.y });
+        });
+    }
+    return posicoes;
+}
+
+function textoPinoMesa(cartao) {
+    const estado = cartao.dataset.estadoVisual;
+    if (estado === 'livre') return 'livre';
+    if (estado === 'fechamento_pendente') return 'conta';
+    const minutos = cartao.dataset.minutosSemPedido;
+    return minutos === '' ? `${cartao.dataset.itens} itens` : formatarMinutos(Number(minutos));
+}
+
+function renderizarMapaMesas() {
+    if (arrastandoMesa) return;
+    const camada = document.getElementById('mesasMapaMesas');
+    if (!camada) return;
+    const cartoes = cartoesDeMesa();
+    const posicoes = calcularPosicoesMapa(cartoes);
+    const selecionadaId = mesaSelecionada ? Number(mesaSelecionada.dataset.id) : null;
+    camada.innerHTML = '';
+    for (const cartao of cartoes) {
+        const { x, y } = posicoes.get(cartao.dataset.id);
+        if (cartao.dataset.area === 'areia') {
+            const sombra = document.createElement('span');
+            sombra.className = 'mapa-guarda-sol';
+            sombra.style.left = `${x}%`;
+            sombra.style.top = `${y}%`;
+            camada.appendChild(sombra);
+        }
+        const pino = document.createElement('button');
+        pino.type = 'button';
+        pino.className = `mapa-mesa formato-${cartao.dataset.formato} mesa-estado-${cartao.dataset.estadoVisual}`;
+        if (Number(cartao.dataset.id) === selecionadaId) pino.classList.add('is-selecionada');
+        pino.dataset.mesaId = cartao.dataset.id;
+        pino.dataset.area = cartao.dataset.area;
+        pino.style.left = `${x}%`;
+        pino.style.top = `${y}%`;
+        pino.setAttribute('aria-label', `Mesa ${cartao.dataset.numero}, ${rotuloEstadoMesa(cartao)}`);
+        pino.innerHTML = `<b>${escaparHtml(cartao.dataset.numero)}</b><i>${escaparHtml(textoPinoMesa(cartao))}</i>`;
+        pino.addEventListener('pointerdown', iniciarArrasteMesa);
+        pino.addEventListener('keydown', moverMesaPeloTeclado);
+        pino.addEventListener('click', (event) => {
+            if (organizandoMapa) {
+                event.preventDefault();
+                return;
+            }
+            selecionarMesaPeloUsuario(cartao);
+        });
+        camada.appendChild(pino);
+    }
+    aplicarFiltroArea();
+    posicionarEditorMapa();
+}
+
+// ----- Organizar mapa: arrastar com encaixe, editor da mesa, teclado e desfazer -----
+// Passo da grade de encaixe, em % da planta. O passo vertical compensa a proporção 16:10.5
+// para que a grade seja quadrada na tela.
+const PASSO_MAPA_X = 1.25;
+const PASSO_MAPA_Y = (PASSO_MAPA_X * 16) / 10.5;
+const LIMITE_MAPA = { x0: 4, x1: 96, y0: 8, y1: 80 };
+const FOLGA_ENTRE_MESAS = 4; // px
+const ROTULO_FORMATO = { quadrada: 'Quadrada', redonda: 'Redonda', retangular: 'Retangular' };
+let mesaEditandoId = null;
+const historicoLayout = [];
+let salvamentoTecladoPendente = null;
+
+function limitarAoMapa(ponto) {
+    return {
+        x: Math.min(LIMITE_MAPA.x1, Math.max(LIMITE_MAPA.x0, ponto.x)),
+        y: Math.min(LIMITE_MAPA.y1, Math.max(LIMITE_MAPA.y0, ponto.y))
+    };
+}
+
+function encaixarNaGrade(ponto) {
+    return limitarAoMapa({
+        x: Math.round(ponto.x / PASSO_MAPA_X) * PASSO_MAPA_X,
+        y: Math.round(ponto.y / PASSO_MAPA_Y) * PASSO_MAPA_Y
+    });
+}
+
+function cartaoDaMesa(mesaId) {
+    return document.querySelector(`#mesas [data-id="${Number(mesaId)}"]`);
+}
+
+function pinoDaMesa(mesaId) {
+    return document.querySelector(`#mesasMapaMesas [data-mesa-id="${Number(mesaId)}"]`);
+}
+
+/** Retângulo (px, relativo ao mapa) que o pino ocuparia com o centro no ponto (em %). */
+function retanguloDoPino(pino, ponto, caixa) {
+    const cx = (ponto.x / 100) * caixa.width;
+    const cy = (ponto.y / 100) * caixa.height;
+    const meiaL = pino.offsetWidth / 2;
+    const meiaA = pino.offsetHeight / 2;
+    return { esquerda: cx - meiaL, direita: cx + meiaL, topo: cy - meiaA, base: cy + meiaA };
+}
+
+/** Pinos das outras mesas que encostariam no pino se ele ficasse no ponto. */
+function pinosEmConflito(pino, ponto) {
+    const mapa = document.getElementById('mesasMapa');
+    const caixa = mapa.getBoundingClientRect();
+    const meu = retanguloDoPino(pino, ponto, caixa);
+    return [...document.querySelectorAll('#mesasMapaMesas .mapa-mesa')].filter((outro) => {
+        if (outro === pino) return false;
+        const r = outro.getBoundingClientRect();
+        // getBoundingClientRect inclui o scale do hover; usa o tamanho sem transformação.
+        const cx = r.left + r.width / 2 - caixa.left;
+        const cy = r.top + r.height / 2 - caixa.top;
+        const meiaL = outro.offsetWidth / 2 + FOLGA_ENTRE_MESAS;
+        const meiaA = outro.offsetHeight / 2 + FOLGA_ENTRE_MESAS;
+        return meu.esquerda < cx + meiaL && meu.direita > cx - meiaL && meu.topo < cy + meiaA && meu.base > cy - meiaA;
+    });
+}
+
+/** Ponto livre da grade mais próximo, na mesma área. null se não houver por perto. */
+function pontoLivreMaisProximo(pino, ponto) {
+    const area = areaDoPonto(ponto.x, ponto.y);
+    for (let raio = 0; raio <= 12; raio += 1) {
+        const candidatos = [];
+        for (let dx = -raio; dx <= raio; dx += 1) {
+            for (let dy = -raio; dy <= raio; dy += 1) {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) !== raio) continue;
+                const candidato = encaixarNaGrade({ x: ponto.x + dx * PASSO_MAPA_X, y: ponto.y + dy * PASSO_MAPA_Y });
+                if (areaDoPonto(candidato.x, candidato.y) !== area) continue;
+                candidatos.push(candidato);
+            }
+        }
+        candidatos.sort((a, b) => Math.hypot(a.x - ponto.x, a.y - ponto.y) - Math.hypot(b.x - ponto.x, b.y - ponto.y));
+        const livre = candidatos.find((candidato) => pinosEmConflito(pino, candidato).length === 0);
+        if (livre) return livre;
+    }
+    return null;
+}
+
+function marcarAreaAlvo(area) {
+    document.querySelectorAll('#mesasMapa .mapa-area').forEach((elemento) => {
+        elemento.classList.toggle('is-alvo', area !== null && elemento.classList.contains(`mapa-area-${area}`));
+    });
+}
+
+function alternarOrganizarMapa() {
+    organizandoMapa = !organizandoMapa;
+    document.getElementById('mesasMapa').classList.toggle('is-organizando', organizandoMapa);
+    const botao = document.getElementById('btnOrganizarMapa');
+    botao.setAttribute('aria-pressed', String(organizandoMapa));
+    botao.textContent = organizandoMapa ? 'Concluir' : 'Organizar mapa';
+    document.getElementById('btnDesfazerMapa').hidden = !organizandoMapa;
+    renderizarMesasDesativadas();
+    document.querySelectorAll('#mesasMapaMesas .mapa-mesa').forEach((pino) => {
+        pino.setAttribute('aria-roledescription', organizandoMapa ? 'mesa móvel' : 'mesa');
+    });
+    if (!organizandoMapa) {
+        fecharEditorMapa();
+        historicoLayout.length = 0;
+    }
+    atualizarBotaoDesfazer();
+    document.getElementById('mapaDica').textContent = organizandoMapa
+        ? 'Arraste as mesas; elas se encaixam na grade. Toque numa mesa para mudar o formato. Setas do teclado movem a mesa selecionada.'
+        : 'Em telas pequenas, arraste o mapa para o lado.';
+}
+
+function atualizarBotaoDesfazer() {
+    const botao = document.getElementById('btnDesfazerMapa');
+    if (botao) botao.disabled = historicoLayout.length === 0;
+}
+
+function layoutAtualDoCartao(cartao) {
+    return {
+        area: cartao.dataset.area,
+        formato: cartao.dataset.formato,
+        mapa_x: cartao.dataset.mapaX === '' ? null : Number(cartao.dataset.mapaX),
+        mapa_y: cartao.dataset.mapaY === '' ? null : Number(cartao.dataset.mapaY)
+    };
+}
+
+async function salvarLayoutMesa(mesaId, dados) {
+    const message = document.getElementById('managerMessage');
+    try {
+        const response = await window.apiFetch(`${API_BASE_URL}/mesas/${Number(mesaId)}/layout`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(dados)
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || `Falha ao salvar (${response.status})`);
+        return result;
+    } catch (error) {
+        message.textContent = `Não foi possível salvar a posição da mesa: ${error.message}`;
+        message.hidden = false;
+        await carregarMesas();
+        return null;
+    }
+}
+
+/** Salva uma mudança de layout, guarda o estado anterior para desfazer e redesenha. */
+async function aplicarLayoutMesa(mesaId, dados, { registrarHistorico = true } = {}) {
+    const cartao = cartaoDaMesa(mesaId);
+    if (!cartao) return;
+    const anterior = layoutAtualDoCartao(cartao);
+    const salvo = await salvarLayoutMesa(mesaId, dados);
+    if (!salvo) return;
+    if (registrarHistorico) {
+        historicoLayout.push({ mesaId: String(mesaId), anterior });
+        if (historicoLayout.length > 30) historicoLayout.shift();
+        atualizarBotaoDesfazer();
+    }
+    const areaMudou = salvo.area !== cartao.dataset.area;
+    cartao.dataset.area = salvo.area;
+    cartao.dataset.formato = salvo.formato;
+    cartao.dataset.mapaX = salvo.mapa_x ?? '';
+    cartao.dataset.mapaY = salvo.mapa_y ?? '';
+    if (areaMudou) await carregarMesas();
+    else renderizarMapaMesas();
+}
+
+async function desfazerLayoutMapa() {
+    const ultimo = historicoLayout.pop();
+    atualizarBotaoDesfazer();
+    if (!ultimo) return;
+    await aplicarLayoutMesa(ultimo.mesaId, ultimo.anterior, { registrarHistorico: false });
+}
+
+function abrirEditorMapa(mesaId) {
+    mesaEditandoId = String(mesaId);
+    posicionarEditorMapa();
+    document.querySelector('#mapaEditor [aria-pressed="true"]')?.focus({ preventScroll: true });
+}
+
+function fecharEditorMapa() {
+    mesaEditandoId = null;
+    const editor = document.getElementById('mapaEditor');
+    if (editor) editor.hidden = true;
+    document.querySelectorAll('#mesasMapaMesas .mapa-mesa.is-editando').forEach((p) => p.classList.remove('is-editando'));
+}
+
+/** Mostra o editor ao lado do pino da mesa em edição (chamado também após redesenhar o mapa). */
+function posicionarEditorMapa() {
+    const editor = document.getElementById('mapaEditor');
+    if (!editor) return;
+    const pino = mesaEditandoId ? pinoDaMesa(mesaEditandoId) : null;
+    const cartao = mesaEditandoId ? cartaoDaMesa(mesaEditandoId) : null;
+    if (!organizandoMapa || !pino || !cartao) {
+        editor.hidden = true;
+        return;
+    }
+    pino.classList.add('is-editando');
+    editor.querySelector('.mapa-editor-titulo').textContent = `Mesa ${cartao.dataset.numero}`;
+    editor.querySelectorAll('[data-action="mapa-formato"]').forEach((botao) => {
+        botao.setAttribute('aria-pressed', String(botao.dataset.formato === cartao.dataset.formato));
+    });
+    editor.querySelector('[data-action="mapa-posicao-auto"]').disabled = cartao.dataset.mapaX === '';
+    const livre = cartao.dataset.estadoVisual === 'livre';
+    const desativar = editor.querySelector('[data-action="mapa-desativar"]');
+    desativar.disabled = !livre;
+    desativar.title = livre ? '' : 'Feche a conta da mesa antes de desativá-la';
+    editor.hidden = false;
+    // Posição em px dentro da planta, que corta o que passa da borda (overflow: hidden):
+    // abre acima da mesa se couber, senão abaixo, senão do lado com mais espaço,
+    // sempre dentro da planta (no celular a planta tem ~420px de altura).
+    const mapa = document.getElementById('mesasMapa').getBoundingClientRect();
+    const margem = 6;
+    const distancia = pino.offsetHeight / 2 + 10;
+    const centroY = (parseFloat(pino.style.top) / 100) * mapa.height;
+    const centroX = (parseFloat(pino.style.left) / 100) * mapa.width;
+    editor.style.maxHeight = `${Math.max(120, mapa.height - margem * 2)}px`;
+    const alturaEditor = editor.offsetHeight;
+    const espacoAcima = centroY - distancia - margem;
+    const espacoAbaixo = mapa.height - centroY - distancia - margem;
+    let topo;
+    if (alturaEditor <= espacoAcima) topo = centroY - distancia - alturaEditor;
+    else if (alturaEditor <= espacoAbaixo) topo = centroY + distancia;
+    else topo = espacoAcima > espacoAbaixo ? centroY - distancia - alturaEditor : centroY + distancia;
+    topo = Math.min(mapa.height - alturaEditor - margem, Math.max(margem, topo));
+    const meiaLargura = editor.offsetWidth / 2;
+    const esquerda = Math.min(mapa.width - meiaLargura - margem, Math.max(meiaLargura + margem, centroX));
+    editor.style.top = `${topo}px`;
+    editor.style.left = `${esquerda}px`;
+}
+
+function trocarFormatoMesaEditando(formato) {
+    if (!mesaEditandoId || !ROTULO_FORMATO[formato]) return;
+    const cartao = cartaoDaMesa(mesaEditandoId);
+    if (!cartao || cartao.dataset.formato === formato) return;
+    aplicarLayoutMesa(mesaEditandoId, { formato });
+}
+
+function voltarPosicaoAutomatica() {
+    if (!mesaEditandoId) return;
+    aplicarLayoutMesa(mesaEditandoId, { mapa_x: null, mapa_y: null });
+}
+
+/** Setas movem a mesa focada um passo da grade (Shift: 4 passos). Salva após uma pausa. */
+function moverMesaPeloTeclado(event) {
+    if (!organizandoMapa) return;
+    const pino = event.currentTarget;
+    if (event.key === 'Escape') {
+        fecharEditorMapa();
+        return;
+    }
+    const direcoes = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const direcao = direcoes[event.key];
+    if (!direcao) return;
+    event.preventDefault();
+    const passos = event.shiftKey ? 4 : 1;
+    const atual = { x: parseFloat(pino.style.left), y: parseFloat(pino.style.top) };
+    const ponto = encaixarNaGrade({ x: atual.x + direcao[0] * passos * PASSO_MAPA_X, y: atual.y + direcao[1] * passos * PASSO_MAPA_Y });
+    pino.style.left = `${ponto.x}%`;
+    pino.style.top = `${ponto.y}%`;
+    pino.classList.toggle('is-colidindo', pinosEmConflito(pino, ponto).length > 0);
+    if (mesaEditandoId === pino.dataset.mesaId) posicionarEditorMapa();
+    arrastandoMesa = true; // segura redesenhos vindos do tempo real enquanto a mesa se move
+    clearTimeout(salvamentoTecladoPendente);
+    salvamentoTecladoPendente = setTimeout(() => {
+        arrastandoMesa = false;
+        pino.classList.remove('is-colidindo');
+        soltarMesaNoPonto(pino, ponto).then(() => pinoDaMesa(pino.dataset.mesaId)?.focus({ preventScroll: true }));
+    }, 450);
+}
+
+/** Decide onde a mesa fica (encaixe + sem sobreposição) e salva. */
+async function soltarMesaNoPonto(pino, pontoBruto) {
+    const cartao = cartaoDaMesa(pino.dataset.mesaId);
+    if (!cartao) return;
+    let ponto = encaixarNaGrade(pontoBruto);
+    if (pinosEmConflito(pino, ponto).length > 0) {
+        ponto = pontoLivreMaisProximo(pino, ponto);
+        if (!ponto) {
+            const message = document.getElementById('managerMessage');
+            message.textContent = 'Não há espaço livre ali. A mesa voltou para onde estava.';
+            message.hidden = false;
+            setTimeout(() => { message.hidden = true; }, 3500);
+            renderizarMapaMesas();
+            return;
+        }
+    }
+    const area = areaDoPonto(ponto.x, ponto.y);
+    const dados = { mapa_x: Number(ponto.x.toFixed(2)), mapa_y: Number(ponto.y.toFixed(2)), area };
+    // Ao levar uma mesa para a areia ela vira redonda (com guarda-sol); ao sair, volta a quadrada.
+    if (area !== cartao.dataset.area) {
+        if (area === 'areia' && cartao.dataset.formato === 'quadrada') dados.formato = 'redonda';
+        if (area !== 'areia' && cartao.dataset.formato === 'redonda') dados.formato = 'quadrada';
+    }
+    const anteriorX = cartao.dataset.mapaX === '' ? null : Number(cartao.dataset.mapaX);
+    const anteriorY = cartao.dataset.mapaY === '' ? null : Number(cartao.dataset.mapaY);
+    if (dados.mapa_x === anteriorX && dados.mapa_y === anteriorY && area === cartao.dataset.area) {
+        renderizarMapaMesas();
+        return;
+    }
+    await aplicarLayoutMesa(pino.dataset.mesaId, dados);
+}
+
+function iniciarArrasteMesa(event) {
+    if (!organizandoMapa || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    const pino = event.currentTarget;
+    const mapa = document.getElementById('mesasMapa');
+    if (!cartaoDaMesa(pino.dataset.mesaId)) return;
+    event.preventDefault();
+    pino.setPointerCapture(event.pointerId);
+    const caixaInicial = mapa.getBoundingClientRect();
+    const inicio = { x: event.clientX, y: event.clientY };
+    // Distância entre o dedo e o centro da mesa: a mesa não "pula" para baixo do dedo.
+    const centroInicial = {
+        x: caixaInicial.left + (parseFloat(pino.style.left) / 100) * caixaInicial.width,
+        y: caixaInicial.top + (parseFloat(pino.style.top) / 100) * caixaInicial.height
+    };
+    const deslocamento = { x: event.clientX - centroInicial.x, y: event.clientY - centroInicial.y };
+    let moveu = false;
+    let ponto = null;
+    arrastandoMesa = true;
+
+    const mover = (ev) => {
+        if (!moveu && Math.hypot(ev.clientX - inicio.x, ev.clientY - inicio.y) < 5) return;
+        if (!moveu) {
+            moveu = true;
+            pino.classList.add('is-arrastando');
+            fecharEditorMapa();
+        }
+        const caixa = mapa.getBoundingClientRect();
+        const bruto = limitarAoMapa({
+            x: ((ev.clientX - deslocamento.x - caixa.left) / caixa.width) * 100,
+            y: ((ev.clientY - deslocamento.y - caixa.top) / caixa.height) * 100
+        });
+        ponto = encaixarNaGrade(bruto);
+        pino.style.left = `${ponto.x}%`;
+        pino.style.top = `${ponto.y}%`;
+        pino.classList.toggle('is-colidindo', pinosEmConflito(pino, ponto).length > 0);
+        marcarAreaAlvo(areaDoPonto(ponto.x, ponto.y));
+    };
+
+    let solto = false;
+    const soltar = async () => {
+        if (solto) return;
+        solto = true;
+        pino.removeEventListener('pointermove', mover);
+        pino.removeEventListener('pointerup', soltar);
+        pino.removeEventListener('pointercancel', soltar);
+        pino.removeEventListener('lostpointercapture', soltar);
+        pino.classList.remove('is-arrastando', 'is-colidindo');
+        marcarAreaAlvo(null);
+        arrastandoMesa = false;
+        if (moveu && ponto) {
+            await soltarMesaNoPonto(pino, ponto);
+        } else if (mesaEditandoId === pino.dataset.mesaId) {
+            fecharEditorMapa();
+        } else {
+            fecharEditorMapa();
+            abrirEditorMapa(pino.dataset.mesaId);
+        }
+    };
+
+    pino.addEventListener('pointermove', mover);
+    pino.addEventListener('pointerup', soltar);
+    pino.addEventListener('pointercancel', soltar);
+    // Se a captura do ponteiro se perder (aba trocada, elemento escondido), encerra o arraste.
+    pino.addEventListener('lostpointercapture', soltar);
+}
+
+// ----- Desativar / reativar mesa -----
+let mesasDesativadas = [];
+
+async function carregarMesasDesativadas() {
+    try {
+        const response = await window.apiFetch(`${API_BASE_URL}/mesas/desativadas`);
+        if (!response.ok) return;
+        mesasDesativadas = await response.json();
+        renderizarMesasDesativadas();
+        renderizarEstadoAreas();
+    } catch {
+        // Sem a lista, só não aparece a opção de reativar.
+    }
+}
+
+function renderizarMesasDesativadas() {
+    const caixa = document.getElementById('mapaDesativadas');
+    if (!caixa) return;
+    // As fechadas junto com a área voltam pelo botão "Reabrir área", não por aqui.
+    const individuais = mesasDesativadas.filter((mesa) => !mesa.fechada_com_area);
+    caixa.hidden = !organizandoMapa || individuais.length === 0;
+    caixa.querySelector('.mapa-desativadas-lista').innerHTML = individuais.map((mesa) => `
+        <span class="mapa-desativada">
+            Mesa ${escaparHtml(String(mesa.numero))}
+            <button type="button" data-action="reativar-mesa" data-id="${Number(mesa.id)}">Reativar</button>
+        </span>`).join('');
+}
+
+function areasFechadas() {
+    return new Set(mesasDesativadas.filter((mesa) => mesa.fechada_com_area).map((mesa) => mesa.area));
+}
+
+/** Marca as áreas fechadas no mapa e ajusta o texto do botão de cada área. */
+function renderizarEstadoAreas() {
+    const fechadas = areasFechadas();
+    document.querySelectorAll('#mesasMapa .mapa-area[data-area]').forEach((elemento) => {
+        const fechada = fechadas.has(elemento.dataset.area);
+        elemento.classList.toggle('is-fechada', fechada);
+        elemento.querySelector('.mapa-area-fechada').hidden = !fechada;
+        const botao = elemento.querySelector('[data-action="alternar-area"]');
+        botao.textContent = fechada ? 'Reabrir área' : 'Fechar área';
+        botao.setAttribute('aria-label', `${fechada ? 'Reabrir' : 'Fechar'} ${AREAS_MESA[elemento.dataset.area]}`);
+    });
+}
+
+async function alternarArea(area) {
+    if (!AREAS_MESA[area]) return;
+    const nome = AREAS_MESA[area];
+    const reabrir = areasFechadas().has(area);
+    if (!reabrir) {
+        const quantidade = cartoesDeMesa().filter((cartao) => cartao.dataset.area === area).length;
+        if (quantidade === 0) {
+            alert(`Não há mesas ativas em ${nome}.`);
+            return;
+        }
+        const texto = quantidade === 1 ? '1 mesa será desativada' : `${quantidade} mesas serão desativadas`;
+        if (!confirm(`Fechar ${nome}?\n\n${texto} e sairá da tela do garçom. "Reabrir área" traz todas de volta no mesmo lugar.`)) return;
+    }
+    const message = document.getElementById('managerMessage');
+    const response = await window.apiFetch(`${API_BASE_URL}/mesas/areas/${encodeURIComponent(area)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ aberta: reabrir })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        message.textContent = result.error || `Não foi possível alterar a área (${response.status})`;
+        message.hidden = false;
+        return;
+    }
+    message.hidden = true;
+    fecharEditorMapa();
+    const idsFechados = new Set(cartoesDeMesa().filter((cartao) => cartao.dataset.area === area).map((cartao) => cartao.dataset.id));
+    for (let i = historicoLayout.length - 1; i >= 0; i -= 1) {
+        if (!reabrir && idsFechados.has(historicoLayout[i].mesaId)) historicoLayout.splice(i, 1);
+    }
+    atualizarBotaoDesfazer();
+    if (!reabrir && mesaSelecionada && idsFechados.has(mesaSelecionada.dataset.id)) {
+        mesaSelecionada = null;
+        fecharPainel();
+    }
+    await carregarMesas();
+}
+
+async function alterarAtivacaoMesa(mesaId, ativa) {
+    const message = document.getElementById('managerMessage');
+    const response = await window.apiFetch(`${API_BASE_URL}/mesas/${Number(mesaId)}/ativa`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ativa })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        message.textContent = result.error || `Não foi possível alterar a mesa (${response.status})`;
+        message.hidden = false;
+        return false;
+    }
+    message.hidden = true;
+    return true;
+}
+
+async function desativarMesaEditando() {
+    if (!mesaEditandoId) return;
+    const cartao = cartaoDaMesa(mesaEditandoId);
+    if (!cartao) return;
+    const numero = cartao.dataset.numero;
+    if (!confirm(`Desativar a Mesa ${numero}?\n\nEla some da grade, do mapa e do garçom. O histórico continua guardado e você pode reativá-la depois.`)) return;
+    const mesaId = mesaEditandoId;
+    if (!(await alterarAtivacaoMesa(mesaId, false))) return;
+    fecharEditorMapa();
+    // Mudanças antigas dessa mesa não podem mais ser desfeitas.
+    for (let i = historicoLayout.length - 1; i >= 0; i -= 1) {
+        if (historicoLayout[i].mesaId === String(mesaId)) historicoLayout.splice(i, 1);
+    }
+    atualizarBotaoDesfazer();
+    if (mesaSelecionada && mesaSelecionada.dataset.id === String(mesaId)) {
+        mesaSelecionada = null;
+        fecharPainel();
+    }
+    await carregarMesas();
+}
+
+async function reativarMesa(mesaId) {
+    if (!(await alterarAtivacaoMesa(mesaId, true))) return;
+    await carregarMesas();
+}
+
+// Toque fora de uma mesa ou do editor fecha o editor.
+document.getElementById('mesasMapa')?.addEventListener('pointerdown', (event) => {
+    if (!organizandoMapa || !mesaEditandoId) return;
+    if (event.target.closest('.mapa-mesa, #mapaEditor')) return;
+    fecharEditorMapa();
+});
+
+areaFiltroMesas = AREAS_MESA[lerPreferencia(CHAVE_AREA_MESAS)] ? lerPreferencia(CHAVE_AREA_MESAS) : 'todas';
+mostrarVistaMesas(lerPreferencia(CHAVE_VISTA_MESAS) === 'mapa' ? 'mapa' : 'grade');

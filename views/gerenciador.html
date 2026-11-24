@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/css/account-split.css">
     <link rel="stylesheet" href="/css/auth.css">
     <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/mesas.css">
 </head>
 <body>
 
@@ -41,14 +42,77 @@
             <!-- MESAS -->
             <div class="mesas-container" id="mesasContainer">
                 <div id="managerMessage" class="manager-message" role="status" hidden></div>
-                <section class="mesa-overview" aria-label="Resumo e legenda dos estados das mesas">
-                    <span class="mesa-overview-stat free"><i class="legend-dot free"></i><strong id="countLivre">0</strong> Livres</span>
-                    <span class="mesa-overview-stat occupied"><i class="legend-dot occupied"></i><strong id="countOcupada">0</strong> Ocupadas</span>
-                    <span class="mesa-overview-stat closing"><i class="legend-dot closing"></i><strong id="countClosing">0</strong> Impressas / parciais</span>
-                    <span class="mesa-overview-stat inactive"><i class="legend-dot inactive"></i><strong id="countInactive">0</strong> Sem pedidos há 30+ min</span>
+                <section class="mesa-overview" aria-label="Resumo das mesas">
+                    <div class="mesa-overview-stat free"><strong id="countLivre">0</strong><span>Livres</span></div>
+                    <div class="mesa-overview-stat occupied"><strong id="countOcupada">0</strong><span>Ocupadas</span></div>
+                    <div class="mesa-overview-stat closing"><strong id="countClosing">0</strong><span>Impressas / parciais</span></div>
+                    <div class="mesa-overview-stat inactive"><strong id="countInactive">0</strong><span>Sem pedidos há 30+ min</span></div>
                 </section>
-                <div class="mesas-grid" id="mesas">
+                <div class="mesas-toolbar">
+                    <div class="mesas-areas" id="mesasAreas" role="group" aria-label="Filtrar por área">
+                        <button type="button" data-action="filtrar-area" data-area="todas" aria-pressed="true">Todas</button>
+                        <button type="button" data-action="filtrar-area" data-area="salao" aria-pressed="false">Salão</button>
+                        <button type="button" data-action="filtrar-area" data-area="varanda" aria-pressed="false">Varanda</button>
+                        <button type="button" data-action="filtrar-area" data-area="areia" aria-pressed="false">Pé na areia</button>
+                    </div>
+                    <div class="mesas-toolbar-direita">
+                        <button class="btn-organizar btn-desfazer" id="btnDesfazerMapa" type="button" data-action="desfazer-mapa" disabled hidden>↶ Desfazer</button>
+                        <button class="btn-organizar" id="btnOrganizarMapa" type="button" data-action="organizar-mapa" aria-pressed="false" hidden>Organizar mapa</button>
+                        <div class="mesas-vista" role="group" aria-label="Modo de exibição">
+                            <button type="button" data-action="trocar-vista" data-vista="grade" aria-pressed="true">
+                                <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="1" y="1" width="6" height="6" rx="1.5"/><rect x="9" y="1" width="6" height="6" rx="1.5"/><rect x="1" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5"/></svg>
+                                Grade
+                            </button>
+                            <button type="button" data-action="trocar-vista" data-vista="mapa" aria-pressed="false">
+                                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1.5 3.5l4-1.5 5 2 4-1.5v10l-4 1.5-5-2-4 1.5z"/><path d="M5.5 2v10M10.5 4v10"/></svg>
+                                Mapa
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- GRADE -->
+                <div class="mesas-lista" id="mesas" aria-label="Mesas em grade">
                     <div class="loading">Carregando mesas...</div>
+                </div>
+
+                <!-- MAPA -->
+                <div class="mesas-mapa-wrap" id="mesasMapaWrap" hidden>
+                    <div class="mesas-mapa-scroll">
+                        <div class="mesas-mapa" id="mesasMapa" aria-label="Mapa do restaurante">
+                            <div class="mapa-area mapa-area-salao" data-area="salao"><span class="mapa-area-rotulo">Salão</span><span class="mapa-area-fechada" hidden>Área fechada</span><button type="button" class="mapa-area-acao" data-action="alternar-area" data-area="salao">Fechar área</button></div>
+                            <div class="mapa-area mapa-area-varanda" data-area="varanda"><span class="mapa-area-rotulo">Varanda</span><div class="mapa-balcao">Bar</div><span class="mapa-area-fechada" hidden>Área fechada</span><button type="button" class="mapa-area-acao" data-action="alternar-area" data-area="varanda">Fechar área</button></div>
+                            <div class="mapa-area mapa-area-areia" data-area="areia"><span class="mapa-area-rotulo">Pé na areia</span><span class="mapa-area-fechada" hidden>Área fechada</span><button type="button" class="mapa-area-acao" data-action="alternar-area" data-area="areia">Fechar área</button></div>
+                            <div class="mapa-mar"><span>Mar</span></div>
+                            <div id="mesasMapaMesas"></div>
+                            <div class="mapa-editor" id="mapaEditor" role="dialog" aria-label="Editar mesa" hidden>
+                                <div class="mapa-editor-topo">
+                                    <strong class="mapa-editor-titulo">Mesa</strong>
+                                    <button type="button" class="mapa-editor-fechar" data-action="mapa-fechar-editor" aria-label="Fechar">×</button>
+                                </div>
+                                <div class="mapa-editor-formatos" role="group" aria-label="Formato da mesa">
+                                    <button type="button" data-action="mapa-formato" data-formato="quadrada" aria-pressed="false"><span class="forma forma-quadrada"></span>Quadrada</button>
+                                    <button type="button" data-action="mapa-formato" data-formato="redonda" aria-pressed="false"><span class="forma forma-redonda"></span>Redonda</button>
+                                    <button type="button" data-action="mapa-formato" data-formato="retangular" aria-pressed="false"><span class="forma forma-retangular"></span>Retangular</button>
+                                </div>
+                                <button type="button" class="mapa-editor-auto" data-action="mapa-posicao-auto">Voltar à posição automática</button>
+                                <button type="button" class="mapa-editor-desativar" data-action="mapa-desativar">Desativar mesa</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mapa-desativadas" id="mapaDesativadas" hidden>
+                        <strong>Mesas desativadas</strong>
+                        <div class="mapa-desativadas-lista"></div>
+                    </div>
+                    <div class="mapa-rodape">
+                        <div class="mapa-legenda" aria-label="Legenda dos estados das mesas">
+                            <span><i class="free"></i> Livre</span>
+                            <span><i class="occupied"></i> Ocupada</span>
+                            <span><i class="inactive"></i> Sem pedidos há 30+ min</span>
+                            <span><i class="closing"></i> Conta impressa ou parcial</span>
+                        </div>
+                        <span class="mapa-dica" id="mapaDica">Em telas pequenas, arraste o mapa para o lado.</span>
+                    </div>
                 </div>
             </div>
 
