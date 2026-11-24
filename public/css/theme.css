@@ -558,6 +558,11 @@ header .sound-status {
     white-space: nowrap;
   }
 
+  .page-header .header-actions > * {
+    min-height: 34px;
+    padding: 7px 14px;
+  }
+
   .topbar .topbar-actions .sound-status {
     display: flex;
     align-items: center;

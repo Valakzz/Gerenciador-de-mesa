@@ -60,9 +60,33 @@ header {
   align-items: center;
   gap: 12px;
   margin: -12px calc(-1 * clamp(12px, 1.6vw, 32px)) 18px;
-  padding: 14px clamp(12px, 1.6vw, 32px);
+  padding: 10px clamp(16px, 1.6vw, 32px);
   background: var(--ink);
   color: white;
+}
+
+.page-header h1 {
+  font-size: 20px;
+  line-height: 20px;
+}
+
+.page-header small {
+  display: block;
+  line-height: 14px;
+}
+
+.page-header .header-actions > * {
+  min-height: 34px;
+  padding: 7px 14px;
+  font-size: 14px;
+  border-radius: 999px;
+}
+
+.page-header .header-actions a.secondary,
+.page-header .header-actions button.secondary {
+  min-height: 34px;
+  padding: 7px 14px;
+  border-radius: 999px;
 }
 
 h1 {

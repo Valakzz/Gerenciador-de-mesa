@@ -10,6 +10,16 @@
   gap: clamp(14px, 1.4vw, 24px);
 }
 
+.inventory-shell .page-header > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.inventory-shell .page-header small {
+  display: inline;
+}
+
 .inventory-create {
   position: sticky;
   top: 90px;
@@ -250,7 +260,7 @@
   font-size: 0.88rem;
 }
 
-.inventory-history-row {
+.inventory-history-row {header
   display: flex;
   justify-content: space-between;
   flex-wrap: wrap;
@@ -506,3 +516,17 @@
     width: 100%;
   }
 }
+
+input[type="file"]::file-selector-button {
+  background-color:#059669;
+  border: 1px solid #1d4ed8;
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+
+}
+
+header{
+  background-color: #991b1b;
+}
+
