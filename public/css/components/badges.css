@@ -1,0 +1,46 @@
+/*
+ * Selos (pílulas) e observação de pedido, usados no gerenciador, no garçom e na cozinha.
+ *
+ *   .badge.<status>    selo de status do pedido (classes em português, iguais ao banco)
+ *   .status            pílula de estado genérica (cada tela define as cores das suas)
+ *   .observacao        observação escrita pelo garçom no item
+ *
+ * Cores dos status: pendente = âmbar, em preparo = azul, pronto = verde, entregue = cinza.
+ */
+
+.badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.badge.pendente {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.badge.em_preparo {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.badge.pronto {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.badge.entregue {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.status {
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.observacao {
+  border-radius: var(--t-radius-sm);
+  background: #f8fafc;
+}

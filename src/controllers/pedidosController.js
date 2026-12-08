@@ -1,12 +1,12 @@
 import { handle } from "../lib/http.js";
-import { normalizeWaiterNickname, parsePositiveInteger } from "../lib/validators.js";
+import { parsePositiveInteger } from "../lib/validators.js";
 import * as notificacoes from "../services/notificacoesService.js";
 import * as pedidos from "../services/pedidosService.js";
 
 export const criarPedido = handle("Não foi possível registrar o pedido", async (request, response) => {
     const result = await pedidos.createOrder({
         role: request.auth?.role,
-        nicknameHeader: request.get("X-Waiter-Nickname"),
+        nickname: request.auth.user.nome,
         body: request.body,
         idempotencyKey: request.get("Idempotency-Key")
     });
@@ -26,7 +26,7 @@ export const listarPedidosDaMesa = handle("Não foi possível carregar os pedido
 });
 
 export const listarMeusPedidos = handle("Não foi possível carregar seus pedidos", async (request, response) => {
-    response.json(await pedidos.listWaiterItems(normalizeWaiterNickname(request.get("X-Waiter-Nickname"))));
+    response.json(await pedidos.listWaiterItems(request.auth.user.nome));
 });
 
 export const listarNotificacoesPedidos = handle("Não foi possível carregar as notificações", async (request, response) => {
@@ -34,7 +34,7 @@ export const listarNotificacoesPedidos = handle("Não foi possível carregar as 
     response.json(await notificacoes.listNotifications({
         cursor: request.query.cursor,
         role,
-        nickname: role === "garcom" ? normalizeWaiterNickname(request.get("X-Waiter-Nickname")) : null
+        nickname: role === "garcom" ? request.auth.user.nome : null
     }));
 });
 
@@ -42,7 +42,7 @@ export const atualizarItemPedido = handle("Não foi possível atualizar o item d
     response.json(await pedidos.updateOrderItem({
         itemId: parsePositiveInteger(request.params.id, "id"),
         role: request.auth?.role,
-        nicknameHeader: request.get("X-Waiter-Nickname"),
+        nickname: request.auth.user.nome,
         body: request.body
     }));
 });

@@ -1,3 +1,4 @@
+import "./src/config/env.js";
 import path from "node:path";
 import os from "node:os";
 import { pathToFileURL } from "node:url";
@@ -5,6 +6,8 @@ import app from "./src/app.js";
 import { database } from "./src/config/database.js";
 import { listPendingMigrations } from "./src/db/migrate.js";
 import { logger } from "./src/lib/logger.js";
+import { getJwtSecret } from "./src/config/auth.js";
+import { hasAnyUser } from "./src/services/usuariosService.js";
 
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -23,6 +26,14 @@ function descobrirIP() {
 export const server = app;
 
 function start() {
+    // Sem um segredo forte os JWTs poderiam ser forjados: melhor nem subir.
+    try {
+        getJwtSecret();
+    } catch (error) {
+        console.error(`\n✖ ${error.message}\n  Defina JWT_SECRET no arquivo .env (veja .env.example).\n`);
+        process.exit(1);
+    }
+
     // No Express 5, erros de listen (ex.: porta ocupada) chegam neste mesmo callback.
     const httpServer = app.listen(PORT, HOST, (error) => {
         if (error) {
@@ -37,14 +48,18 @@ function start() {
         const ip = descobrirIP();
         // Saída propositalmente simples: só os endereços de acesso (detalhes com LOG_LEVEL=info).
         console.log("\nGerenciador de Mesas em execução\n");
-        for (const [tela, rota] of [["Garçom", "garcom"], ["Cozinha", "cozinha"], ["Gerenciador", "gerenciador"], ["Caixa", "caixa"], ["Estoque", "estoque"]]) {
+        for (const [tela, rota] of [["Login", "login"], ["Garçom", "garcom"], ["Cozinha", "cozinha"], ["Gerenciador", "gerenciador"], ["Caixa", "caixa"], ["Estoque", "estoque"], ["Usuários", "usuarios"]]) {
             console.log(`  ${tela.padEnd(12)} http://${ip}:${PORT}/${rota}`);
         }
         console.log("");
-        listPendingMigrations(database).then((pending) => {
+        listPendingMigrations(database).then(async (pending) => {
             if (pending.length) {
                 console.warn(`⚠ Banco de dados desatualizado: ${pending.length} migration(s) pendente(s). `
                     + "Faça backup e execute \"npm run db:migrate\"; até lá, registrar pedidos vai falhar.\n");
+                return;
+            }
+            if (!await hasAnyUser()) {
+                console.warn("⚠ Nenhum usuário cadastrado. Crie o primeiro administrador com: npm run usuario:criar\n");
             }
         }).catch((error) => logger.error({ err: error }, "Não foi possível verificar as migrations do banco"));
     });

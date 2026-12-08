@@ -1,8 +1,6 @@
 import { Pool } from "pg";
-import dotenv from "dotenv";
+import "./env.js";
 import { logger } from "../lib/logger.js";
-
-if (process.env.NODE_ENV !== "test") dotenv.config({ quiet: true });
 
 const testDatabaseUrl = process.env.NODE_ENV === "test" ? process.env.TEST_DATABASE_URL : undefined;
 const poolConfig = testDatabaseUrl

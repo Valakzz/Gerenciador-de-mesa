@@ -1,0 +1,211 @@
+/*
+ * Estrutura comum das telas administrativas (caixa e estoque):
+ * base da página, cabeçalho escuro fixo, painéis, campos, botões e avisos.
+ */
+
+body {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+/* Usa toda a largura da tela: sem faixas vazias nas laterais. */
+.shell {
+  max-width: none;
+  margin: 0 auto;
+  padding: 12px clamp(12px, 1.6vw, 32px) calc(24px + env(safe-area-inset-bottom));
+}
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: -12px calc(-1 * clamp(12px, 1.6vw, 32px)) 18px;
+  padding: 10px clamp(16px, 1.6vw, 32px);
+  background: var(--t-ink);
+  color: white;
+}
+
+.page-header h1 {
+  font-size: 20px;
+  line-height: 20px;
+}
+
+.page-header small {
+  display: block;
+  line-height: 14px;
+}
+
+.page-header .header-actions > * {
+  min-height: 34px;
+  padding: 7px 14px;
+  font-size: 14px;
+  border-radius: 999px;
+}
+
+.page-header .header-actions a.secondary,
+.page-header .header-actions button.secondary {
+  min-height: 34px;
+  padding: 7px 14px;
+  border-radius: 999px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+header small {
+  color: #cbd5e1;
+}
+
+.panel {
+  padding: 14px;
+  border: 1px solid var(--t-line);
+  border-radius: 16px;
+  background: var(--t-paper);
+  box-shadow: 0 3px 12px #1522380b;
+}
+
+.panel h2 {
+  margin: 0 0 10px;
+  font-size: 1.08rem;
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.header-actions a.secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.muted {
+  color: var(--t-muted);
+  font-size: 0.88rem;
+}
+
+label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+}
+
+input.item-selection,
+.select-all-items input {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.primary {
+  width: 100%;
+  margin-top: 12px;
+}
+.notice {
+  margin: 10px 0;
+  padding: 12px;
+  background: #eff8ff;
+  color: #175cd3;
+}
+.empty {
+  padding: 24px 12px;
+  text-align: center;
+}
+@media (max-width: 520px) {
+  header {
+    flex-wrap: wrap;
+  }
+
+  .header-actions {
+    flex-wrap: wrap;
+  }
+
+  .header-actions button {
+    min-height: 40px;
+    padding: 7px 12px;
+  }
+}
+
+@media (max-width: 680px) {
+  .shell {
+    padding: 8px 8px calc(18px + env(safe-area-inset-bottom));
+  }
+
+  header {
+    position: static;
+    align-items: flex-start;
+  }
+
+  .panel {
+    min-width: 0;
+    padding: 12px;
+  }
+}
+
+/* Celular: título em cima e ações numa única linha que rola de lado, em vez de
+   duas ou três linhas de botões quebrados ocupando metade da tela. */
+@media (max-width: 600px) {
+  .page-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .page-header .header-actions {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    margin-inline: -12px;
+    padding: 0 12px 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .page-header .header-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .page-header .header-actions > * {
+    flex: 0 0 auto;
+    min-height: 34px;
+    padding: 7px 14px;
+    white-space: nowrap;
+  }
+}

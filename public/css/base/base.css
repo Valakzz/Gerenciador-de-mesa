@@ -1,0 +1,97 @@
+/*
+ * Base: reset e aparência padrão dos elementos HTML (corpo, títulos, campos, botões, foco).
+ * Vale para todas as telas internas. Só seletores de elemento aqui; nada de classes de tela.
+ */
+
+/* O sistema só tem tema claro. */
+:root {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  font-family: var(--t-font);
+  background: var(--t-bg);
+  color: var(--t-ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.01em;
+}
+
+::selection {
+  background: var(--t-brand-line);
+}
+
+:focus-visible {
+  outline: 3px solid var(--t-brand-ring-strong);
+  outline-offset: 2px;
+}
+
+/* ===== Campos ===== */
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  font-family: inherit;
+  border: 1px solid var(--t-line-strong);
+  border-radius: var(--t-radius-sm);
+  background: var(--t-paper);
+  color: var(--t-ink);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--t-brand);
+  box-shadow: 0 0 0 3px var(--t-brand-ring);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--t-brand);
+}
+
+/* ===== Botões (aparência das variações em components/buttons.css) ===== */
+button {
+  font-family: inherit;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.1s ease;
+}
+
+button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* ===== Respeita quem prefere menos animação ===== */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -8,10 +8,10 @@ test("PostgreSQL + web API: pedido do gerenciador avisa todos os garçons e o ad
   const app = await createTestApp();
   t.after(app.close);
 
-  const session = await app.json("/sessao", { role: "admin" });
-  assert.equal(session.body.perfil, "admin");
-  const kitchenSession = await app.json("/sessao", { role: "cozinha" });
-  assert.equal(kitchenSession.body.perfil, "cozinha");
+  const session = await app.json("/auth/me", { role: "admin" });
+  assert.equal(session.body.usuario.perfil, "admin");
+  const kitchenSession = await app.json("/auth/me", { role: "cozinha" });
+  assert.equal(kitchenSession.body.usuario.perfil, "cozinha");
 
   const todayBefore = await app.json("/pedidos/resumo-dia", { role: "cozinha" });
   assert.equal(todayBefore.response.status, 200);

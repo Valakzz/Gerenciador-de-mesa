@@ -1,0 +1,190 @@
+/* Tela de login (/login). Usa só os tokens de base/tokens.css. */
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 16px;
+  background:
+    radial-gradient(circle at 78% 18%, rgb(243 154 30 / 55%), transparent 30%),
+    linear-gradient(180deg, var(--t-nav) 0%, var(--t-nav-2) 62%, #1f8cc4 100%);
+  color: var(--t-ink);
+  font-family: var(--t-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  border-top: 5px solid var(--t-sun);
+  padding: 32px 28px 28px;
+  border-radius: var(--t-radius);
+  background: var(--t-paper);
+  box-shadow: var(--t-shadow-lg);
+}
+
+.login-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 24px;
+  text-align: center;
+}
+
+.login-brand img {
+  width: 112px;
+  height: 112px;
+  object-fit: contain;
+}
+
+.login-brand h1 {
+  margin: 0;
+  color: var(--t-brand-strong);
+  font-size: 1.35rem;
+  letter-spacing: -0.01em;
+}
+
+.login-brand p {
+  margin: 0;
+  color: var(--t-muted);
+  font-size: 0.92rem;
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--t-ink-2);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.login-field input {
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--t-line-strong);
+  border-radius: var(--t-radius-sm);
+  background: var(--t-paper);
+  color: var(--t-ink);
+  font: inherit;
+  font-weight: 400;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.login-field input:focus {
+  outline: none;
+  border-color: var(--t-brand);
+  box-shadow: 0 0 0 3px var(--t-brand-ring);
+}
+
+.login-password {
+  position: relative;
+  display: flex;
+}
+
+.login-password input {
+  flex: 1;
+  padding-right: 64px;
+}
+
+.login-toggle-password {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--t-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.login-toggle-password:hover {
+  color: var(--t-ink);
+}
+
+.login-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--t-radius-sm);
+  background: var(--t-danger-soft);
+  color: #b91c1c;
+  font-size: 0.9rem;
+}
+
+.login-submit {
+  min-height: 46px;
+  border: 0;
+  border-radius: var(--t-radius-sm);
+  background: var(--t-brand);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.login-submit:hover:not(:disabled) {
+  background: var(--t-brand-strong);
+}
+
+.login-submit:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.login-footer {
+  margin: 20px 0 0;
+  color: var(--t-muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+/* Rodapé discreto sobre o fundo de mar */
+.login-page-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+  color: rgb(255 255 255 / 78%);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.login-page-footer p {
+  margin: 0;
+}
+
+.login-page-footer a {
+  color: #ffd08a;
+  text-underline-offset: 3px;
+}
+
+.login-page-footer a:hover {
+  color: #fff;
+}

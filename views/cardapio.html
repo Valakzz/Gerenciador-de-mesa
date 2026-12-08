@@ -3,16 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#14110f">
-  <meta name="description" content="Cardápio online do restaurante">
-  <title>Cardápio | Restaurante</title>
-  <link rel="icon" type="image/png" href="/images/logo.png">
-  <link rel="stylesheet" href="/css/cardapio.css">
+  <meta name="theme-color" content="#0a3550">
+  <meta name="description" content="Cardápio online do Restaurante Alcindo">
+  <title>Cardápio | Restaurante Alcindo</title>
+  <link rel="icon" type="image/jpeg" href="/images/logo-alcindo.jpg">
+  <link rel="stylesheet" href="/css/base/tokens.css">
+  <link rel="stylesheet" href="/css/pages/cardapio.css">
 </head>
 <body>
   <header class="menu-hero">
     <div class="menu-hero-inner">
-      <img src="/images/logo.png" alt="" class="menu-logo">
+      <img src="/images/logo-alcindo.jpg" alt="Restaurante Alcindo" class="menu-logo">
       <p class="menu-kicker">Bem-vindo</p>
       <h1>Nosso cardápio</h1>
       <p class="menu-subtitle">Escolha com calma e chame um garçom para fazer o seu pedido.</p>
@@ -34,11 +35,33 @@
     <p class="menu-empty">Carregando cardápio...</p>
   </main>
 
-  <footer cla`ss="menu-footer">
-    <p>Preços em reais (R$). Produtos sujeitos à disponibilidade.</p>
+  <footer class="menu-footer">
+    <div class="menu-footer-inner">
+      <section class="menu-footer-brand" aria-label="Restaurante">
+        <img src="/images/logo-alcindo.jpg" alt="" width="56" height="56">
+        <div>
+          <p class="menu-footer-name">Restaurante Alcindo</p>
+          <p class="menu-footer-tagline">Comida boa, pé na areia e vista para o mar.</p>
+        </div>
+      </section>
+
+      <section class="menu-footer-info" aria-labelledby="comoPedirTitulo">
+        <h2 id="comoPedirTitulo">Como pedir</h2>
+        <ul>
+          <li>Escolha os pratos com calma e chame um garçom.</li>
+          <li>Os preços estão em reais (R$).</li>
+          <li>Itens indisponíveis voltam assim que forem repostos.</li>
+        </ul>
+      </section>
+    </div>
+
+    <div class="menu-footer-bottom">
+      <p>Produtos sujeitos à disponibilidade.</p>
+      <p>© Restaurante Alcindo</p>
+    </div>
   </footer>
 
-  <script src="/js/utils.js"></script>
-  <script src="/js/cardapio.js"></script>
+  <script src="/js/core/utils.js"></script>
+  <script src="/js/pages/cardapio.js"></script>
 </body>
 </html>

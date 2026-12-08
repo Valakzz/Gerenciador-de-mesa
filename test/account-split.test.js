@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import "../public/js/account-split.js";
+import "../public/js/components/account-split.js";
 
 test("account split calculates six equal shares", () => {
   assert.deepEqual(globalThis.calculateAccountShares(15000, 3), [5000, 5000, 5000]);

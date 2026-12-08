@@ -3,21 +3,29 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Cozinha</title>
-    <link rel="stylesheet" href="/css/cozinha.css" />
-    <link rel="stylesheet" href="/css/auth.css">
-    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="icon" type="image/jpeg" href="/images/logo-alcindo.jpg">
+    <title>Cozinha | Restaurante Alcindo</title>
+    <!-- CSS: tokens → base → componentes → tela (a tela vem por último). Guia: public/css/README.md -->
+    <link rel="stylesheet" href="/css/base/tokens.css">
+    <link rel="stylesheet" href="/css/base/base.css">
+    <link rel="stylesheet" href="/css/components/buttons.css">
+    <link rel="stylesheet" href="/css/components/cards.css">
+    <link rel="stylesheet" href="/css/components/badges.css">
+    <link rel="stylesheet" href="/css/components/app-header.css">
+    <link rel="stylesheet" href="/css/components/user-menu.css">
+    <link rel="stylesheet" href="/css/components/toasts.css">
+    <link rel="stylesheet" href="/css/pages/cozinha.css">
 </head>
 <body>
     <div class="app">
-        <header class="topbar">
+        <header class="topbar app-header">
             <div>
                 <h1>🍳 Cozinha</h1>
             </div>
-            <div class="topbar-actions">
+            <div class="topbar-actions header-actions">
                 <span id="soundStatus" class="sound-status" role="status">Som ligado</span>
                 <span id="statusBadge" class="status">Conectando...</span>
-                <button id="logoutButton" class="logout-button" type="button">Sair</button>
+                <div class="user-menu" data-user-menu></div>
             </div>
         </header>
 
@@ -62,10 +70,10 @@
         </main>
     </div>
 
-    <script src="/js/utils.js"></script>
-    <script src="/js/auth-client.js"></script>
-    <script src="/js/realtime.js"></script>
-    <script src="/js/notifications.js"></script>
-    <script src="/js/cozinha.js"></script>
+    <script src="/js/core/utils.js"></script>
+    <script src="/js/core/api.js"></script>
+    <script src="/js/core/realtime.js"></script>
+    <script src="/js/core/notifications.js"></script>
+    <script src="/js/pages/cozinha.js"></script>
 </body>
 </html>

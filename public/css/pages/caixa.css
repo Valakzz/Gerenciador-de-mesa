@@ -1,0 +1,518 @@
+/*
+ * Tela do caixa: contas abertas, detalhe da conta, pagamentos e relatório.
+ * A estrutura (cabeçalho, painéis, campos) vem de components/admin-layout.css.
+ */
+
+.layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+.report-panel {
+  grid-column: 1 / -1;
+}
+
+.report-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.report-controls .report-field {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+
+.report-controls .report-field[hidden] {
+  display: none;
+}
+
+.report-controls input,
+.report-controls select {
+  width: auto;
+  min-width: 170px;
+}
+
+.report-date-label {
+  margin: 8px 0;
+}
+
+.payment-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.payment-total {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f2f4f7;
+  font-weight: 700;
+}
+
+.report-general-total {
+  background: #eff8ff;
+  color: #175cd3;
+}
+
+.report-heading,
+.closed-account-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.report-heading .muted,
+.closed-account-heading span {
+  color: var(--t-muted);
+  font-size: 0.85rem;
+}
+
+.cash-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 14px;
+  border-radius: 12px;
+  background: #ecfdf3;
+  color: var(--t-success);
+  font-weight: 700;
+}
+
+.cash-summary strong {
+  font-size: 1.2rem;
+  white-space: nowrap;
+}
+
+#closedAccounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 12px;
+}
+
+#closedAccounts > .empty {
+  grid-column: 1 / -1;
+}
+
+.closed-account {
+  padding: 14px 16px;
+  border: 1px solid var(--t-line);
+  border-radius: var(--t-radius);
+  background: var(--t-paper);
+  box-shadow: var(--t-shadow);
+}
+
+.closed-account-heading {
+  flex-wrap: wrap;
+}
+
+.closed-account-meta {
+  margin-top: 4px;
+  color: var(--t-muted);
+  font-size: 0.9rem;
+}
+
+.closed-account-total {
+  display: block;
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.account {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 8px 0;
+  background: var(--t-paper);
+  border: 1px solid var(--t-line);
+  color: var(--t-ink);
+  text-align: left;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+  border-radius: var(--t-radius);
+  box-shadow: var(--t-shadow);
+}
+
+.account.selected {
+  border-color: var(--t-brand);
+  box-shadow:
+    0 0 0 3px var(--t-brand-ring),
+    var(--t-shadow);
+}
+
+.account strong,
+.account span {
+  display: block;
+}
+
+.account small {
+  color: var(--t-muted);
+}
+
+.amount {
+  color: var(--t-success);
+  font-weight: 800;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.line-item {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--t-line);
+  border-color: var(--t-line);
+}
+
+.line-item .item-selection {
+  align-self: start;
+  margin-top: 4px;
+}
+
+.line-item-subtotal {
+  min-width: 92px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.line-item .quantity-selection input {
+  width: 64px;
+  min-width: 64px;
+  min-height: 38px;
+}
+
+/* ===== Conta selecionada: itens à esquerda, pagamento à direita ===== */
+.detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.detail-header h2 {
+  margin: 0;
+}
+
+.detail-header button {
+  min-height: 40px;
+}
+
+.detail-items,
+.detail-payment {
+  min-width: 0;
+}
+
+.detail-items {
+  display: flex;
+  flex-direction: column;
+}
+
+.detail-items-list {
+  min-height: 0;
+}
+
+.payment-row {
+  position: relative;
+  align-items: start;
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--t-line);
+}
+
+.payment-remove {
+  align-self: start;
+  margin-top: 31px;
+  width: 36px;
+  min-height: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: #fef3f2;
+  color: var(--t-danger);
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.payment-remove:not(:disabled):hover {
+  background: #fee4e2;
+}
+
+.payment-remove[hidden] {
+  display: none;
+}
+
+#addPayment {
+  margin: 10px 0;
+}
+
+.line-item .item-selection,
+.select-all-items input {
+  width: 18px;
+  min-height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--t-brand);
+}
+
+.select-all-items {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.line-item:last-child {
+  border-bottom: 0;
+}
+
+.line-item strong {
+  display: block;
+}
+
+.total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 2px solid var(--t-line);
+  font-size: 1.2rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.cash-change-hint {
+  display: block;
+  margin-top: 5px;
+  color: var(--t-success);
+  font-weight: 600;
+}
+
+.cash-change-hint.error {
+  color: var(--t-danger);
+  margin-top: 12px;
+}
+
+.receipt {
+  margin-top: 12px;
+}
+
+@media (min-width: 760px) {
+  .layout {
+    grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.6fr);
+    align-items: start;
+  }
+
+  .form-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .line-item {
+    grid-template-columns: 20px minmax(0, 1fr);
+  }
+
+  .line-item > strong,
+  .line-item .quantity-selection {
+    grid-column: 2;
+  }
+
+  .payment-row,
+  .manager-payment-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .payment-row input,
+  .manager-payment-row input,
+  #discount,
+  #managerDiscount {
+    width: 100%;
+    min-height: 46px;
+    font-size: 1.05rem;
+  }
+
+  .cash-summary {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .report-heading,
+  .closed-account-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .report-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .report-controls button,
+  .report-controls input {
+    width: 100%;
+    min-height: 46px;
+  }
+}
+
+/* Tela larga: contas abertas à esquerda; detalhe e relatório empilhados à direita. */
+/* Relatório e conta dividem a mesma coluna: um aparece no lugar do outro. */
+@media (min-width: 760px) {
+  .layout > .panel:first-child {
+    position: sticky;
+    top: 90px;
+    max-height: calc(100vh - 110px);
+    overflow-y: auto;
+  }
+
+  .report-panel {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .payment-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 36px;
+  }
+
+  .payment-row .cash-received-field[hidden] {
+    display: block !important;
+    visibility: hidden;
+  }
+}
+
+/* Tela larga: a conta cabe na altura da tela; só a lista de itens (e, se preciso,
+   a coluna de pagamento) rola — a página não precisa de scroll. */
+@media (min-width: 1200px) {
+  #detailPanel:has(.detail-columns) {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 132px);
+  }
+
+  .detail-columns {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1.15fr) minmax(360px, 1fr);
+    gap: 20px;
+    min-height: 0;
+  }
+
+  .detail-items {
+    min-height: 0;
+  }
+
+  .detail-items-list {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding-right: 6px;
+  }
+
+  .detail-payment {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 6px 0 20px;
+    border-left: 1px solid var(--t-line);
+  }
+
+  .close-submit {
+    position: sticky;
+    bottom: 0;
+    box-shadow: 0 -10px 16px -6px var(--t-paper);
+  }
+}
+
+@media (min-width: 760px) and (max-width: 1199px) {
+  .detail-items-list {
+    max-height: 45vh;
+    overflow-y: auto;
+  }
+}
+
+@media (min-width: 1600px) {
+  body {
+    font-size: 17px;
+  }
+}
+
+@media print {
+  body {
+    background: white;
+  }
+
+  header,
+  .layout > .panel:not(.report-panel),
+  .report-controls,
+  #message,
+  #reportUpdated {
+    display: none !important;
+  }
+
+  .shell,
+  .layout,
+  .report-panel {
+    display: block;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .report-panel h2,
+  .report-date-label {
+    display: block;
+  }
+
+  #closedAccounts {
+    display: block;
+  }
+
+  .closed-account {
+    break-inside: avoid;
+    box-shadow: none;
+  }
+}
+
+/* ===== Aparência: contas e valores ===== */
+
+.account:hover {
+  border-color: var(--t-brand-line);
+}
+
+/* O campo de unidades ficava estreito demais para mostrar o número. */
+.quantity-selection {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.quantity-selection input {
+  width: 84px;
+  min-width: 84px;
+  padding: 6px 10px;
+  text-align: center;
+}

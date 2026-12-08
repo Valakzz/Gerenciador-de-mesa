@@ -8,12 +8,23 @@ test("PostgreSQL + web API: garçom, cozinha, bloqueio de fechamento e reconexã
   const app = await createTestApp();
   t.after(app.close);
 
-  const root = await fetch(`${app.baseUrl}/`);
-  assert.equal(root.status, 200);
-  assert.match(await root.text(), /Atendimento \| Restaurante/);
-  const kitchenPage = await fetch(`${app.baseUrl}/cozinha`);
+  // Sem sessão, a raiz e as telas internas levam ao login.
+  const root = await fetch(`${app.baseUrl}/`, { redirect: "manual" });
+  assert.equal(root.status, 302);
+  assert.equal(root.headers.get("location"), "/login");
+  const anonymousKitchen = await fetch(`${app.baseUrl}/cozinha`, { redirect: "manual" });
+  assert.equal(anonymousKitchen.status, 302);
+  assert.equal(anonymousKitchen.headers.get("location"), "/login?next=%2Fcozinha");
+  const waiterRoot = await fetch(`${app.baseUrl}/`, { redirect: "manual", headers: app.token("garcom") });
+  assert.equal(waiterRoot.headers.get("location"), "/garcom");
+  const waiterPage = await fetch(`${app.baseUrl}/garcom`, { headers: app.token("garcom") });
+  assert.match(await waiterPage.text(), /Atendimento \| Restaurante/);
+  const kitchenPage = await fetch(`${app.baseUrl}/cozinha`, { headers: app.token("cozinha") });
   assert.equal(kitchenPage.status, 200);
   assert.match(await kitchenPage.text(), /Cozinha/);
+  // Perfil sem acesso à tela vai para a própria tela inicial.
+  const waiterOnManager = await fetch(`${app.baseUrl}/gerenciador`, { redirect: "manual", headers: app.token("garcom") });
+  assert.equal(waiterOnManager.headers.get("location"), "/garcom");
 
   const unauthenticated = await app.json("/mesas");
   assert.equal(unauthenticated.response.status, 401);

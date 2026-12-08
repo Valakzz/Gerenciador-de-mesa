@@ -1,0 +1,53 @@
+/*
+ * Notificações no canto inferior direito. Criadas por js/core/notifications.js.
+ */
+
+.app-toasts {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: min(420px, calc(100vw - 40px));
+  pointer-events: none;
+}
+
+.app-toast {
+  padding: 14px 18px;
+  border-left: 5px solid var(--t-brand);
+  border-radius: var(--t-radius-sm);
+  background: var(--t-nav);
+  color: #f8fafc;
+  font-weight: 600;
+  box-shadow: var(--t-shadow-lg);
+  cursor: pointer;
+  pointer-events: auto;
+  animation: app-toast-in 0.2s ease-out;
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease;
+}
+
+.app-toast.error {
+  border-left-color: var(--t-danger);
+}
+
+.app-toast.leaving {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+@keyframes app-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a3550" />
+    <title>Entrar | Restaurante Alcindo</title>
+    <link rel="icon" type="image/jpeg" href="/images/logo-alcindo.jpg" />
+    <link rel="stylesheet" href="/css/base/tokens.css" />
+    <link rel="stylesheet" href="/css/pages/login.css" />
+  </head>
+  <body>
+    <main class="login-card">
+      <div class="login-brand">
+        <img src="/images/logo-alcindo.jpg" alt="Restaurante Alcindo" />
+        <h1>Restaurante Alcindo</h1>
+        <p>Gerenciador de Mesas · entre com seu usuário e senha</p>
+      </div>
+
+      <form id="loginForm" class="login-form" novalidate>
+        <label class="login-field"
+          >Usuário
+          <input
+            id="loginUser"
+            name="usuario"
+            type="text"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            maxlength="40"
+            required
+            autofocus
+          />
+        </label>
+        <label class="login-field"
+          >Senha
+          <span class="login-password">
+            <input
+              id="loginPassword"
+              name="senha"
+              type="password"
+              autocomplete="current-password"
+              maxlength="200"
+              required
+            />
+            <button id="togglePassword" class="login-toggle-password" type="button" aria-pressed="false">
+              Mostrar
+            </button>
+          </span>
+        </label>
+        <p id="loginError" class="login-error" role="alert" hidden></p>
+        <button id="loginSubmit" class="login-submit" type="submit">Entrar</button>
+      </form>
+
+      <p class="login-footer">Esqueceu a senha? Peça ao administrador para redefini-la.</p>
+    </main>
+
+    <footer class="login-page-footer">
+      <p>Restaurante Alcindo · Gerenciador de Mesas</p>
+      <p><a href="/cardapio">Ver cardápio online</a></p>
+    </footer>
+
+    <script src="/js/pages/login.js"></script>
+  </body>
+</html>

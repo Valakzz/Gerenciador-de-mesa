@@ -1,0 +1,68 @@
+/*
+ * Menu do usuário no cabeçalho (nome, perfil e botão Sair).
+ * Preenchido por js/core/api.js em qualquer elemento com [data-user-menu].
+ * Os cabeçalhos são escuros em todas as telas, por isso o texto é claro.
+ */
+
+.user-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding-left: 12px;
+  border-left: 1px solid rgb(255 255 255 / 18%);
+  color: #fff;
+}
+
+.user-menu:empty {
+  display: none;
+}
+
+.user-menu-info {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  text-align: right;
+}
+
+.user-menu-info strong {
+  max-width: 160px;
+  overflow: hidden;
+  font-size: 0.9rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-menu-info small {
+  color: #cbd5e1;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.user-menu .user-menu-logout {
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.user-menu .user-menu-logout:hover {
+  background: rgb(255 255 255 / 12%);
+}
+
+@media (max-width: 600px) {
+  .user-menu {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .user-menu-info small {
+    display: none;
+  }
+}

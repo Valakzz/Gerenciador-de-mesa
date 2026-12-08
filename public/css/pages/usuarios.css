@@ -1,0 +1,117 @@
+/* Tela de usuários (/usuarios). Estrutura em components/admin-layout.css. */
+
+.users-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(14px, 1.4vw, 24px);
+}
+
+.users-side {
+  display: grid;
+  gap: 14px;
+}
+
+.users-form {
+  display: grid;
+  gap: 12px;
+}
+
+.users-form label {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+
+.users-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.users-table th,
+.users-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--t-line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.users-table th {
+  color: var(--t-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.users-table tr.inactive td {
+  color: var(--t-muted);
+}
+
+.users-table select {
+  min-height: 36px;
+  padding: 4px 8px;
+}
+
+.users-login {
+  color: var(--t-muted);
+  font-size: 0.82rem;
+}
+
+.users-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.users-badge.active {
+  background: var(--t-success-soft);
+  color: var(--t-success-strong);
+}
+
+.users-badge.inactive {
+  background: var(--t-danger-soft);
+  color: #b91c1c;
+}
+
+.users-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.users-actions button {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 900px) {
+  .users-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .users-table thead {
+    display: none;
+  }
+
+  .users-table tr {
+    display: grid;
+    gap: 6px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--t-line);
+  }
+
+  .users-table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .users-actions {
+    justify-content: flex-start;
+  }
+}

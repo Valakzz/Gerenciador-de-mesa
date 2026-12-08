@@ -1,0 +1,60 @@
+/*
+ * Botões: só a cor e o peso de cada variação. Tamanho e espaçamento ficam na tela
+ * (cada tela tem a sua densidade).
+ *
+ *   .primary / .btn-primary   ação principal (azul da marca)
+ *   .btn-success              confirmação (mesmo azul; nome mantido pela cozinha)
+ *   .secondary                ação secundária (branco com borda)
+ *   .danger                   ação destrutiva (vermelho)
+ *
+ * Para um botão novo, use uma dessas classes no HTML em vez de criar outra cor.
+ */
+
+.primary,
+.btn-primary,
+.btn-success {
+  background: var(--t-brand);
+  border: 1px solid var(--t-brand);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: var(--t-shadow-sm);
+}
+
+.primary:not(:disabled):hover,
+.btn-primary:not(:disabled):hover,
+.btn-success:not(:disabled):hover {
+  background: var(--t-brand-strong);
+  border-color: var(--t-brand-strong);
+  transform: none;
+}
+
+.btn-primary {
+  box-shadow: 0 6px 16px -6px rgb(13 116 181 / 55%);
+}
+
+.secondary {
+  background: var(--t-paper);
+  border: 1px solid var(--t-line-strong);
+  color: var(--t-ink-2);
+  font-weight: 600;
+  box-shadow: var(--t-shadow-sm);
+}
+
+.secondary:not(:disabled):hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: var(--t-ink);
+  transform: none;
+}
+
+.danger {
+  background: var(--t-danger);
+  border-color: var(--t-danger);
+  color: #fff;
+}
+
+.primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}

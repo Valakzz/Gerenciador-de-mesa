@@ -1,4 +1,3 @@
-
 # 🏖️ Gerenciador de Mesas - Restaurante
 
 ## 📋 Sobre o Projeto
@@ -88,7 +87,8 @@ O sistema permite que atendentes controlem mesas, adicionem pedidos, visualizem 
 - **PostgreSQL** - Banco de dados relacional
 - **Pg** - Driver para conexão com PostgreSQL
 - **Helmet** - Cabeçalhos de segurança e Content Security Policy
-- **express-rate-limit** - Limite de requisições e proteção contra força bruta de tokens
+- **express-rate-limit** - Limite de requisições e proteção contra força bruta no login
+- **jsonwebtoken** - Access tokens JWT (login com usuário e senha; ver [docs/autenticacao.md](docs/autenticacao.md))
 - **Pino** - Logs estruturados (JSON)
 - **Dotenv** - Gerenciamento de variáveis de ambiente
 
@@ -105,7 +105,7 @@ O sistema permite que atendentes controlem mesas, adicionem pedidos, visualizem 
 ### **Tabelas**
 
 | Tabela | Descrição |
-|--------|-----------|
+| ------ | --------- |
 
 | `categorias` | Categorias dos produtos (ex: Petiscos, Refeições) |
 
@@ -131,35 +131,43 @@ O sistema permite que atendentes controlem mesas, adicionem pedidos, visualizem 
 
 ```md
 📂 gerenciador-de-mesas/
-├── index.js                     # Inicialização HTTP e encerramento gracioso
+├── index.js # Inicialização HTTP e encerramento gracioso
 ├── src/
-│   ├── app.js                   # Express: segurança, logs, rotas e tratamento de erros
-│   ├── config/database.js       # Pool PostgreSQL
-│   ├── routes/                  # Páginas (webRoutes) e API em /api (apiRoutes)
-│   ├── middleware/auth.js       # Autenticação por token e autorização por perfil
-│   ├── controllers/             # Camada HTTP: lê a requisição e responde
-│   ├── services/                # Regras de negócio e consultas SQL, por domínio
-│   ├── lib/                     # Erros, validações, transações, logger, eventos
-│   └── db/migrate.js            # Executor de migrations
-├── scripts/                     # npm run db:migrate / db:seed
+│ ├── app.js # Express: segurança, logs, rotas e tratamento de erros
+│ ├── config/ # .env, pool PostgreSQL e configuração do login
+│ ├── routes/ # Páginas (webRoutes), API em /api (apiRoutes) e /api/auth (authRoutes)
+│ ├── middleware/auth.js # JWT, autorização por perfil, proteção de páginas e CSRF
+│ ├── controllers/ # Camada HTTP: lê a requisição e responde
+│ ├── services/ # Regras de negócio (e SQL dos domínios antigos)
+│ ├── repositories/ # Acesso ao banco de usuários e sessões
+│ ├── lib/ # Erros, validações, senha, JWT, cookies, transações, logger, eventos
+│ └── db/migrate.js # Executor de migrations
+├── scripts/ # npm run db:migrate / db:seed / usuario:criar
 ├── database/
-│   ├── migrations/              # NNN_descricao.sql, aplicadas em ordem
-│   └── seeds/exemplo.sql        # Cardápio e mesas de exemplo
-├── views/                       # Páginas HTML
-├── public/                      # JavaScript, CSS e imagens do navegador
-├── test/                        # Testes unitários e de integração
-├── docs/                        # Arquitetura, tokens/permissões e capturas de tela
-├── docker-compose.yml           # PostgreSQL de desenvolvimento e de teste
-└── .env                         # Configuração local (não versionada)
+│ ├── migrations/ # NNN_descricao.sql, aplicadas em ordem
+│ └── seeds/exemplo.sql # Cardápio e mesas de exemplo
+├── views/ # Páginas HTML
+├── public/
+│ ├── js/core/ # api.js (login/JWT), utils, tempo real, notificações, campo de dinheiro
+│ ├── js/components/ # Peças reutilizadas: divisão de conta, recibo, fechamento do gerenciador
+│ ├── js/pages/ # Um script por tela (login, garcom, cozinha, gerenciador, caixa, estoque, usuarios)
+│ ├── css/base/ # tokens.css (único lugar com cores) e base.css (reset e elementos HTML)
+│ ├── css/components/ # Peças usadas em mais de uma tela (botões, cabeçalho, cartões, selos...)
+│ └── css/pages/ # Um CSS por tela; o gerenciador tem uma pasta (layout, cardápio, painel, mapa).
+│ # Guia de onde colocar cada regra: public/css/README.md
+├── test/ # Testes unitários e de integração
+├── docs/ # Arquitetura, autenticação e capturas de tela
+├── docker-compose.yml # PostgreSQL de desenvolvimento e de teste
+└── .env # Configuração local (não versionada)
 ```
 
-As rotas apenas aplicam autenticação e encaminham para os **controllers**, que leem a requisição e chamam os **services**. Os services concentram as regras de negócio e o SQL de cada domínio (mesas, pedidos, caixa, estoque, cardápio, notificações).
+As rotas aplicam autenticação e encaminham para os **controllers**, que leem a requisição e chamam os **services**. Os services concentram as regras de negócio e o SQL de cada domínio (mesas, pedidos, caixa, estoque, cardápio, notificações).
 
 ---
 
 ## 🔧 Como Executar o Projeto
 
-Veja [docs/tokens-e-permissoes.md](docs/tokens-e-permissoes.md) para a diferença entre tokens, permissões e a migration necessária para uma base existente.
+Veja [docs/autenticacao.md](docs/autenticacao.md) para o login, perfis e segurança.
 
 ### **1. Pré-requisitos**
 
@@ -176,7 +184,7 @@ npm install
 
 ### **3. Configurar variáveis de ambiente**
 
-Copie `.env.example` para `.env` e preencha as credenciais do banco e os três tokens (`GARCOM_TOKEN`, `COZINHA_TOKEN`, `ADMIN_TOKEN`). O próprio arquivo traz o comando para gerar tokens aleatórios.
+Copie `.env.example` para `.env`, preencha as credenciais do banco e defina `JWT_SECRET` (mínimo 32 caracteres; o próprio arquivo traz o comando para gerar). Sem ele o servidor não inicia.
 
 ### **4. Banco de dados**
 
@@ -191,6 +199,7 @@ Crie ou atualize o esquema e, se quiser, carregue o cardápio de exemplo:
 ```bash
 npm run db:migrate   # aplica as migrations pendentes de database/migrations
 npm run db:seed      # opcional: cardápio e 10 mesas de exemplo
+npm run usuario:criar  # cria o primeiro administrador (pede a senha no terminal)
 ```
 
 As migrations aplicadas ficam registradas na tabela `schema_migrations`, então `npm run db:migrate` pode ser executado a cada atualização do sistema: só o que falta é aplicado, cada arquivo em sua própria transação. Todas as migrations são idempotentes, o que permite usá-las também em bases criadas antes deste mecanismo. **Faça backup antes de atualizar uma base com dados reais.**
@@ -208,22 +217,25 @@ npm run dev    # desenvolvimento: reinicia ao salvar e mostra logs legíveis
 
 O terminal mostra os endereços na rede local, por exemplo:
 
+- Login: `http://<ip>:8080/login`
 - Garçom: `http://<ip>:8080/garcom`
 - Cozinha: `http://<ip>:8080/cozinha`
 - Gerenciador: `http://<ip>:8080/gerenciador`
 - Caixa: `http://<ip>:8080/caixa`
 - Estoque: `http://<ip>:8080/estoque`
 
-Cada tela abre uma janela de login pedindo o token da função (e, no atendimento, o apelido do garçom). Consulte [docs/arquitetura.md](docs/arquitetura.md) e [docs/tokens-e-permissoes.md](docs/tokens-e-permissoes.md).
+- Usuários: `http://<ip>:8080/usuarios` (admin)
+
+Cada pessoa entra com o próprio usuário e senha e cai na tela do seu perfil. Consulte [docs/arquitetura.md](docs/arquitetura.md) e [docs/autenticacao.md](docs/autenticacao.md).
 
 ---
 
 ## 🌐 Rotas da API
 
-Todas as rotas da API ficam sob o prefixo **`/api`** e exigem `Authorization: Bearer <token>`. As páginas (`/garcom`, `/caixa`, `/estoque`...) ficam na raiz.
+Todas as rotas da API ficam sob o prefixo **`/api`** e exigem login (cookie de sessão com JWT, gravado por `POST /api/auth/login`). As páginas (`/garcom`, `/caixa`, `/estoque`...) ficam na raiz.
 
 | Método | Rota | Descrição |
-|--------|------|-----------|
+| ------ | ---- | --------- |
 
 | GET | `/api/food` | Lista os produtos ativos |
 | GET | `/api/food/:id` | Busca produto por ID |
@@ -350,11 +362,11 @@ Para dúvidas ou sugestões, entre em contato:
 
 ---
 
-## Atendimento do garçom e autenticação local
+## Atendimento do garçom
 
 A tela mobile do garçom está em [`http://localhost:8080/garcom`](http://localhost:8080/garcom). A cozinha pode ser acessada em [`http://localhost:8080/cozinha`](http://localhost:8080/cozinha). Ambas consomem a mesma API e o mesmo PostgreSQL.
 
-Antes de usar, configure no `.env` apenas três tokens longos e diferentes: `GARCOM_TOKEN`, `COZINHA_TOKEN` e `ADMIN_TOKEN`. Garçom mantém as funções de atendimento e cozinha mantém as funções de preparo. O `ADMIN_TOKEN` atende caixa e gerência, incluindo administração de mesas, pedidos, fechamento e relatórios. Cada tela pede o token numa janela de login na primeira requisição e o mantém apenas na sessão da rota. O servidor valida o token bearer e determina o papel; valores de papel enviados pelo navegador não são aceitos como identidade. Não configure nem use `CAIXA_TOKEN` ou `GERENCIA_TOKEN`: essas funções agora pertencem ao administrador. Não compartilhe tokens entre usuários como se fossem contas individuais: este mecanismo autentica por função, não identifica individualmente funcionários e não substitui uma futura gestão de usuários/sessões.
+Cada funcionário entra com o próprio usuário (cadastrado pelo admin em `/usuarios`). O servidor determina perfil e nome pelo JWT; nada enviado pelo navegador é aceito como identidade, e os pedidos do garçom ficam no nome do usuário logado. Detalhes em [docs/autenticacao.md](docs/autenticacao.md).
 
 As tabelas `pedidos_requisicoes` e `caixa_fechamentos` (criadas pelas migrations) guardam as chaves idempotentes de pedidos e fechamentos.
 
@@ -362,7 +374,7 @@ No fluxo atual, o frontend envia uma chave idempotente por pedido; a chave e a r
 
 O servidor valida mesa, produto, quantidade, observação, papel do usuário e preço (sempre obtido do cardápio). Os itens, status da mesa e registro idempotente são gravados atomicamente. A cozinha consulta `GET /api/pedidos/ativos`; o garçom consulta os pedidos da mesa em `GET /api/pedidos/:mesaId`. As telas são avisadas de mudanças por Server-Sent Events e recarregam o estado ao reconectar.
 
-Para validar o fluxo: entre em `/garcom` com o `GARCOM_TOKEN`, escolha mesa/produtos, quantidade e observação, revise e envie. Em outra aba ou dispositivo, entre em `/cozinha` com `COZINHA_TOKEN`, inicie o preparo e marque o item como pronto. A tela do garçom deverá refletir o estado atualizado em instantes. Em rede local sem HTTPS, tokens bearer podem ser interceptados por alguém com acesso à rede; use uma rede confiável e prefira HTTPS para implantação real.
+Para validar o fluxo: entre em `/login` com um usuário garçom, escolha mesa/produtos, quantidade e observação, revise e envie. Em outra aba ou dispositivo, entre com um usuário da cozinha, inicie o preparo e marque o item como pronto. A tela do garçom deverá refletir o estado atualizado em instantes. Em rede local sem HTTPS, os cookies de sessão podem ser interceptados por alguém com acesso à rede; use uma rede confiável e, em implantação real, HTTPS com `SESSION_COOKIE_SECURE=true`.
 
 ## Caixa e fechamento de conta
 

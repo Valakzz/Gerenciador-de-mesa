@@ -38,6 +38,30 @@ VALUES
     (15, 1, 'Hambúrguer Vegano', 'Hambúrguer vegetal', 24.00, TRUE)
 ON CONFLICT (id) DO NOTHING;
 
+-- Fotos reais (Wikimedia Commons, todas CC0/domínio público: dispensam crédito). Só preenche quem ainda não tem foto,
+-- para não sobrescrever uma foto trocada pelo gerenciador.
+UPDATE comidas AS c
+SET foto_url = f.url
+FROM (VALUES
+    ('X-Burger', '/images/cardapio/x-burger.jpg'),
+    ('X-Salada', '/images/cardapio/x-salada.jpg'),
+    ('X-Bacon', '/images/cardapio/x-bacon.jpg'),
+    ('X-Tudo', '/images/cardapio/x-tudo.jpg'),
+    ('Hambúrguer Vegano', '/images/cardapio/hamburguer-vegano.jpg'),
+    ('Coca-Cola Lata', '/images/cardapio/coca-cola-lata.jpg'),
+    ('Guaraná Lata', '/images/cardapio/guarana-lata.jpg'),
+    ('Suco de Laranja', '/images/cardapio/suco-de-laranja.jpg'),
+    ('Água Mineral', '/images/cardapio/agua-mineral.jpg'),
+    ('Batata Frita', '/images/cardapio/batata-frita.jpg'),
+    ('Onion Rings', '/images/cardapio/onion-rings.jpg'),
+    ('Brownie', '/images/cardapio/brownie.jpg'),
+    ('Pudim', '/images/cardapio/pudim.jpg'),
+    ('Combo Individual', '/images/cardapio/combo-individual.jpg'),
+    ('Combo Casal', '/images/cardapio/combo-casal.jpg')
+) AS f (nome, url)
+WHERE c.nome = f.nome
+  AND (c.foto_url IS NULL OR c.foto_url = '');
+
 -- ============================================
 -- 3. MESAS
 -- ============================================

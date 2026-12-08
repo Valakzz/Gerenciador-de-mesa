@@ -1,0 +1,1015 @@
+/*
+ * Gerenciador: mesas em grade e no mapa (planta), resumo, modo organizar e editor da mesa.
+ * Cores dos estados (--estado-*) e da planta (--m-*) ficam em base/tokens.css.
+ */
+
+/* ===== Barra de ferramentas: áreas + interruptor ===== */
+.mesas-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 16px;
+}
+
+.mesas-areas {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mesas-areas::-webkit-scrollbar {
+  display: none;
+}
+
+.mesas-areas button {
+  flex: none;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--t-line-strong);
+  border-radius: 999px;
+  background: var(--t-paper);
+  color: var(--t-ink-2);
+  font-size: 0.86rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.mesas-areas button[aria-pressed="true"] {
+  border-color: var(--t-ink);
+  background: var(--t-ink);
+  color: #fff;
+}
+
+.mesas-toolbar-direita {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mesas-vista {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--t-line);
+  border-radius: 999px;
+  background: var(--t-bg);
+}
+
+.mesas-vista button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--t-ink-2);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mesas-vista button[aria-pressed="true"] {
+  background: var(--t-paper);
+  color: var(--t-ink);
+  box-shadow: var(--t-shadow);
+}
+
+.mesas-vista svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.btn-organizar {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px dashed var(--t-line-strong);
+  border-radius: 999px;
+  background: var(--t-paper);
+  color: var(--t-ink-2);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-organizar[aria-pressed="true"] {
+  border-style: solid;
+  border-color: var(--t-brand);
+  background: var(--t-brand-soft);
+  color: var(--t-brand-strong);
+}
+
+/* ===== Resumo ===== */
+.mesa-overview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.mesa-overview-stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 14px 12px 16px;
+  overflow: hidden;
+  border: 1px solid var(--t-line);
+  border-radius: var(--t-radius-sm);
+  background: var(--t-paper);
+  box-shadow: var(--t-shadow-sm);
+}
+
+.mesa-overview-stat::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--c, var(--t-line-strong));
+}
+
+.mesa-overview-stat strong {
+  font: 700 1.5rem/1.1 var(--t-font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.mesa-overview-stat span {
+  overflow: hidden;
+  color: var(--t-muted);
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mesa-overview-stat.free {
+  --c: var(--estado-livre);
+}
+.mesa-overview-stat.occupied {
+  --c: var(--estado-ocupada);
+}
+.mesa-overview-stat.closing {
+  --c: var(--estado-conta);
+}
+.mesa-overview-stat.inactive {
+  --c: var(--estado-inativa);
+}
+
+/* ===== GRADE ===== */
+/* min-width: 0 deixa a coluna do grid encolher; sem isso o mapa (min-width 640px)
+   alarga a página inteira no celular em vez de rolar dentro da própria moldura. */
+.conteudo-container,
+.mesas-container {
+  width: 100%;
+  min-width: 0;
+}
+
+.mesas-grupo + .mesas-grupo {
+  margin-top: 22px;
+}
+
+.mesas-grupo-titulo {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.mesas-grupo-titulo h3 {
+  margin: 0;
+  font: 600 1rem/1.2 var(--t-font-num);
+  color: var(--t-ink);
+}
+
+.mesas-grupo-titulo small {
+  color: var(--t-muted);
+  font-size: 0.8rem;
+}
+
+.mesas-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr));
+  gap: 12px;
+}
+
+/* Navegadores sem min() caem para 2 colunas fixas no celular */
+@supports not (width: min(1px, 2px)) {
+  .mesas-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+}
+
+.mesa-card {
+  --c: var(--estado-livre);
+  --cs: var(--estado-livre-soft);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 132px;
+  padding: 12px 12px 12px 16px;
+  overflow: hidden;
+  border: 1px solid var(--t-line);
+  border-radius: var(--t-radius);
+  background: var(--t-paper);
+  box-shadow: var(--t-shadow);
+  color: var(--t-ink);
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mesa-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--c);
+}
+
+.mesa-card:hover {
+  border-color: var(--c);
+}
+
+.mesa-card:active {
+  transform: scale(0.98);
+}
+
+.mesa-card:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--c) 45%, transparent);
+  outline-offset: 2px;
+}
+
+.mesa-card.is-selecionada {
+  border-color: var(--c);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--c) 28%, transparent),
+    var(--t-shadow);
+}
+
+.mesa-card.mesa-estado-livre {
+  background: var(--estado-livre-soft);
+}
+.mesa-card.mesa-estado-ocupada {
+  --c: var(--estado-ocupada);
+  --cs: var(--estado-ocupada-soft);
+}
+.mesa-card.mesa-estado-inativa {
+  --c: var(--estado-inativa);
+  --cs: var(--estado-inativa-soft);
+}
+.mesa-card.mesa-estado-fechamento_pendente {
+  --c: var(--estado-conta);
+  --cs: var(--estado-conta-soft);
+}
+
+.mesa-header {
+  display: flex;
+  flex-direction: column; /* selo abaixo do número: o texto do estado cabe inteiro */
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mesa-header h2 {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  color: var(--t-ink);
+}
+
+.mesa-rotulo {
+  color: var(--t-muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.mesa-numero {
+  font: 700 1.6rem/1 var(--t-font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.mesa-status {
+  max-width: 100%;
+  padding: 4px 8px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+  border-radius: 999px;
+  background: var(--cs);
+  color: var(--c);
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mesa-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--t-muted);
+  font-size: 0.78rem;
+}
+
+.mesa-rodape {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.mesa-tempo {
+  color: var(--t-ink-2);
+  font-size: 0.78rem;
+}
+
+.mesa-card.mesa-estado-inativa .mesa-tempo {
+  color: var(--estado-inativa);
+  font-weight: 600;
+}
+
+.mesa-total {
+  font: 600 0.98rem/1 var(--t-font-num);
+  color: var(--t-ink);
+}
+
+.mesa-acao {
+  color: var(--t-brand-strong);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* ===== MAPA ===== */
+.mesas-mapa-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--t-line);
+  border-radius: var(--t-radius);
+  background: var(--t-paper);
+  box-shadow: var(--t-shadow);
+  -webkit-overflow-scrolling: touch;
+}
+
+.mesas-mapa {
+  position: relative;
+  width: 100%;
+  min-width: 640px; /* em celular o mapa rola de lado dentro da moldura */
+  aspect-ratio: 16 / 10.5;
+  overflow: hidden;
+  background: var(--m-chao);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@supports not (aspect-ratio: 1) {
+  .mesas-mapa {
+    height: 0;
+    padding-bottom: 65.6%;
+  }
+}
+
+.mapa-area {
+  position: absolute;
+  border-radius: 12px;
+}
+
+.mapa-area-rotulo {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  color: var(--t-muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.mapa-area-salao {
+  top: 3%;
+  left: 2%;
+  width: 96%;
+  height: 33%;
+  border: 2px solid var(--t-line-strong);
+  background: var(--t-paper);
+}
+
+.mapa-area-areia {
+  top: 39%;
+  left: 0;
+  width: 100%;
+  height: 61%;
+  border-radius: 0;
+  background:
+    radial-gradient(circle at 20% 30%, var(--m-areia-grao) 0 1.5px, transparent 2px) 0 0 / 26px 26px,
+    radial-gradient(circle at 70% 70%, var(--m-areia-grao) 0 1px, transparent 1.5px) 0 0 / 18px 18px,
+    var(--m-areia);
+}
+
+.mapa-area-areia .mapa-area-rotulo {
+  top: 10px;
+}
+
+.mapa-mar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 8%;
+  background: linear-gradient(180deg, var(--m-mar), var(--m-mar-fundo));
+}
+
+.mapa-mar::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  right: 0;
+  left: 0;
+  height: 18px;
+  background: radial-gradient(circle at 12px 0, transparent 11px, var(--m-mar) 12px) 0 9px / 24px 18px repeat-x;
+}
+
+.mapa-mar::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 0;
+  left: -34px;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--m-espuma) 0 18px, transparent 18px 34px);
+  opacity: 0.6;
+  animation: mapa-onda 6s linear infinite;
+}
+
+.mapa-mar span {
+  position: absolute;
+  right: 14px;
+  bottom: 8px;
+  color: var(--m-espuma);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+@keyframes mapa-onda {
+  to {
+    transform: translateX(34px);
+  }
+}
+
+.mapa-balcao {
+  position: absolute;
+  top: 22%;
+  right: 1.5%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 9%;
+  height: 68%;
+  border-radius: 8px;
+  background: var(--t-ink-2);
+  color: #fff;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.mapa-guarda-sol {
+  position: absolute;
+  width: 10.5%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgb(255 255 255 / 70%) 0 30deg, rgb(217 119 6 / 22%) 30deg 60deg);
+  pointer-events: none;
+  transform: translate(-50%, -54%);
+}
+
+.mapa-mesa {
+  --c: var(--estado-livre);
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 8.5%;
+  aspect-ratio: 1.2;
+  padding: 0;
+  border: 2.5px solid var(--c);
+  border-radius: 10px;
+  background: var(--t-paper);
+  box-shadow: var(--t-shadow);
+  color: var(--t-ink);
+  font-family: var(--t-font);
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  transition:
+    transform 0.12s ease,
+    opacity 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mapa-mesa.formato-redonda {
+  width: 7%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+
+.mapa-mesa.formato-retangular {
+  width: 12.5%;
+  aspect-ratio: 2;
+}
+
+.mapa-mesa b {
+  font: 700 1rem/1 var(--t-font-num);
+}
+
+.mapa-mesa i {
+  color: var(--t-muted);
+  font-size: 0.6rem;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ponto de estado: o estado não depende só da cor da borda */
+.mapa-mesa::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--t-paper);
+  border-radius: 50%;
+  background: var(--c);
+}
+
+.mapa-mesa.mesa-estado-livre {
+  background: var(--estado-livre-soft);
+}
+.mapa-mesa.mesa-estado-ocupada {
+  --c: var(--estado-ocupada);
+}
+.mapa-mesa.mesa-estado-inativa {
+  --c: var(--estado-inativa);
+}
+.mapa-mesa.mesa-estado-fechamento_pendente {
+  --c: var(--estado-conta);
+}
+.mapa-mesa.mesa-estado-fechamento_pendente::after {
+  animation: mapa-pulso 1.6s ease-in-out infinite;
+}
+
+.mapa-mesa:hover {
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+.mapa-mesa.is-selecionada {
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--c) 35%, transparent),
+    var(--t-shadow);
+}
+
+.mapa-mesa.is-filtrada {
+  opacity: 0.18;
+  pointer-events: none;
+}
+
+@keyframes mapa-pulso {
+  50% {
+    transform: scale(1.35);
+  }
+}
+
+/* Modo organizar: arrastar mesas */
+#mesasMapaMesas {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+#mesasMapaMesas > .mapa-mesa:not(.is-filtrada) {
+  pointer-events: auto;
+}
+
+.mesas-mapa.is-organizando {
+  outline: 3px dashed var(--t-brand);
+  outline-offset: -3px;
+}
+
+/* grade de encaixe (um ponto a cada 2 passos) */
+.mesas-mapa.is-organizando::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background-image: radial-gradient(circle, rgb(15 23 42 / 22%) 1px, transparent 1.5px);
+  background-size: 2.5% calc(2.5% * 16 / 10.5);
+  background-position: 0 0;
+  pointer-events: none;
+}
+
+.mapa-area {
+  transition:
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.mapa-area.is-alvo {
+  box-shadow: inset 0 0 0 3px var(--t-brand);
+}
+
+.mesas-mapa.is-organizando .mapa-mesa {
+  cursor: grab;
+  touch-action: none;
+}
+
+.mesas-mapa.is-organizando .mapa-mesa:focus-visible {
+  outline: 3px solid var(--t-brand);
+  outline-offset: 3px;
+}
+
+.mesas-mapa.is-organizando .mapa-mesa.is-arrastando {
+  z-index: 3;
+  cursor: grabbing;
+  transform: translate(-50%, -50%) scale(1.12);
+  box-shadow: 0 14px 28px -10px rgb(15 23 42 / 45%);
+  transition: none;
+}
+
+.mesas-mapa.is-organizando .mapa-mesa.is-colidindo {
+  border-color: var(--estado-conta);
+  border-style: dashed;
+  opacity: 0.85;
+}
+
+.mesas-mapa.is-organizando .mapa-mesa.is-editando {
+  z-index: 3;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--t-brand) 40%, transparent),
+    var(--t-shadow);
+}
+
+/* Editor da mesa (formato e posição automática) */
+.mapa-editor {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  gap: 8px;
+  width: 240px;
+  padding: 10px;
+  overflow-y: auto;
+  border: 1px solid var(--t-line);
+  border-radius: 12px;
+  background: var(--t-paper);
+  box-shadow: 0 16px 32px -12px rgb(15 23 42 / 40%);
+  /* top/left são calculados em px por posicionarEditorMapa, dentro da planta */
+  transform: translateX(-50%);
+}
+
+.mapa-editor[hidden] {
+  display: none;
+}
+
+.mapa-editor-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mapa-editor-titulo {
+  font-size: 0.9rem;
+}
+
+.mapa-editor-fechar {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--t-muted);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.mapa-editor-fechar:hover {
+  background: var(--t-line);
+}
+
+.mapa-editor-formatos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.mapa-editor-formatos button {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 8px 2px 6px;
+  border: 1px solid var(--t-line-strong);
+  border-radius: 10px;
+  background: var(--t-paper);
+  color: var(--t-ink-2);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.mapa-editor-formatos button[aria-pressed="true"] {
+  border-color: var(--t-brand);
+  background: var(--t-brand-soft);
+  color: var(--t-brand-strong);
+}
+
+.forma {
+  display: block;
+  height: 16px;
+  border: 2px solid currentColor;
+}
+
+.forma-quadrada {
+  width: 19px;
+  border-radius: 4px;
+}
+
+.forma-redonda {
+  width: 16px;
+  border-radius: 50%;
+}
+
+.forma-retangular {
+  width: 30px;
+  border-radius: 4px;
+}
+
+.mapa-editor-auto {
+  padding: 7px 10px;
+  border: 1px dashed var(--t-line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--t-ink-2);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.mapa-editor-auto:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mapa-editor-desativar {
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--estado-conta) 45%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--estado-conta);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.mapa-editor-desativar:not(:disabled):hover {
+  background: color-mix(in srgb, var(--estado-conta) 10%, transparent);
+}
+
+.mapa-editor-desativar:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Fechar / reabrir área */
+.mapa-area-acao {
+  position: absolute;
+  z-index: 3;
+  top: 5px;
+  right: 6px;
+  display: none;
+  padding: 3px 10px;
+  border: 1px solid var(--t-line-strong);
+  border-radius: 999px;
+  background: var(--t-paper);
+  color: var(--t-ink-2);
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--t-shadow-sm);
+}
+
+.mesas-mapa.is-organizando .mapa-area-acao {
+  display: block;
+}
+
+.mapa-area.is-fechada {
+  background-image: repeating-linear-gradient(135deg, rgb(100 116 139 / 14%) 0 10px, transparent 10px 20px);
+}
+
+.mapa-area.is-fechada .mapa-area-acao {
+  border-color: var(--t-brand);
+  color: var(--t-brand-strong);
+}
+
+.mapa-area-fechada {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgb(15 23 42 / 70%);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  transform: translate(-50%, -50%);
+}
+
+.mapa-area-fechada[hidden] {
+  display: none;
+}
+
+/* Lista de mesas desativadas (só no modo organizar) */
+.mapa-desativadas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--t-line-strong);
+  border-radius: var(--t-radius);
+  color: var(--t-ink-2);
+  font-size: 0.82rem;
+}
+
+.mapa-desativadas[hidden] {
+  display: none;
+}
+
+.mapa-desativadas-lista {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mapa-desativada {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px 3px 10px;
+  border-radius: 999px;
+  background: var(--t-line);
+  font-weight: 600;
+}
+
+.mapa-desativada button {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--t-paper);
+  color: var(--t-brand-strong);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.btn-desfazer:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mapa-rodape {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 10px;
+  color: var(--t-ink-2);
+  font-size: 0.8rem;
+}
+
+.mapa-legenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.mapa-legenda span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mapa-legenda i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+.mapa-legenda .free {
+  --c: var(--estado-livre);
+}
+.mapa-legenda .occupied {
+  --c: var(--estado-ocupada);
+}
+.mapa-legenda .inactive {
+  --c: var(--estado-inativa);
+}
+.mapa-legenda .closing {
+  --c: var(--estado-conta);
+}
+
+.mapa-dica {
+  color: var(--t-muted);
+}
+
+/* ===== Telas menores ===== */
+@media (max-width: 768px) {
+  .mesa-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .mesas-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .mesas-toolbar-direita {
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 480px) {
+  /* duas colunas em qualquer celular a partir de ~300px */
+  .mesas-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
+    gap: 10px;
+  }
+
+  .mesa-card {
+    min-height: 120px;
+    padding: 10px 10px 10px 14px;
+  }
+
+  .mesa-numero {
+    font-size: 1.4rem;
+  }
+
+  .mesa-status {
+    font-size: 0.66rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mesa-card,
+  .mapa-mesa,
+  .mapa-mar::after,
+  .mapa-mesa::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Editor da mesa mais compacto no celular, onde a planta tem pouca altura. */
+@media (max-width: 600px) {
+  .mapa-editor {
+    gap: 6px;
+    width: 212px;
+    padding: 8px;
+  }
+
+  .mapa-editor-formatos button {
+    padding: 6px 2px 4px;
+  }
+
+  .mapa-editor-auto,
+  .mapa-editor-desativar {
+    padding: 5px 8px;
+  }
+}

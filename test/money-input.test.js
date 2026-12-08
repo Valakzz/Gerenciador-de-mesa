@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
-const script = await readFile(new URL("../public/js/money-input.js", import.meta.url), "utf8");
+const script = await readFile(new URL("../public/js/core/money-input.js", import.meta.url), "utf8");
 const window = {};
 vm.runInNewContext(script, { window, Number, String, Math, RegExp });
 

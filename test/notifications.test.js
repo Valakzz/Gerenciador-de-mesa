@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
-const notificationScript = await readFile(new URL("../public/js/notifications.js", import.meta.url), "utf8");
+const notificationScript = await readFile(new URL("../public/js/core/notifications.js", import.meta.url), "utf8");
 
 function createNotificationEnvironment({ audioSupported = true, autoplayAllowed = true, storedMuted = null } = {}) {
   let oscillatorStarts = 0;

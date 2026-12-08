@@ -1,0 +1,884 @@
+/*
+ * Gerenciador: painel lateral da mesa aberta (rascunho do pedido, pedidos, total,
+ * botões de ação e transferência de itens).
+ */
+
+/* ===== PAINEL LATERAL ===== */
+.painel-lateral {
+  display: flex;
+  flex-direction: column;
+  padding: 26px;
+  height: calc(100vh - 130px);
+  min-height: 520px;
+  overflow-y: auto;
+  position: sticky;
+  top: 106px;
+  border: 1px solid var(--t-line);
+  border-radius: var(--t-radius);
+  background: var(--t-paper);
+  box-shadow: var(--t-shadow);
+}
+
+.painel-lateral > * {
+  flex: 0 0 auto;
+}
+
+.painel-lateral > .painel-vazio {
+  flex: 1 1 auto;
+}
+
+.painel-vazio {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  text-align: center;
+  color: var(--t-muted);
+}
+
+.icone-vazio {
+  font-size: 64px;
+  margin-bottom: 20px;
+  opacity: 0.5;
+}
+
+.painel-vazio h3 {
+  font-size: 20px;
+  color: #666;
+  margin-bottom: 8px;
+}
+
+.painel-vazio p {
+  font-size: 14px;
+  color: #999;
+}
+
+/* ===== RASCUNHO DE PEDIDO DO GERENCIADOR ===== */
+/* Ocupa a altura do painel: só a lista de itens rola; total e "Enviar" ficam no rodapé. */
+.painel-lateral > .manager-order-draft {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.manager-order-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.manager-order-draft h2 {
+  font-size: 22px;
+  color: #1a1a2e;
+}
+
+.rascunho-mesa {
+  color: #666;
+  font-weight: 600;
+}
+
+.rascunho-itens {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin-right: -8px;
+  padding-right: 8px;
+}
+
+.rascunho-vazio,
+.rascunho-aviso {
+  padding: 12px;
+  border-radius: 10px;
+  background: #f4f6f8;
+  color: #666;
+  font-size: 14px;
+}
+
+.rascunho-aviso {
+  background: #fff3cd;
+  color: #755b00;
+}
+
+.rascunho-linha {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid #e9ecef;
+}
+
+.rascunho-linha:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.rascunho-linha-cabecalho {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.rascunho-linha-cabecalho strong {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.rascunho-remover {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffe8e8;
+  color: #c0392b;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rascunho-linha-controles {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Seletor compacto: − [ 2 ] + */
+.rascunho-qtd {
+  display: inline-flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.rascunho-qtd button {
+  width: 38px;
+  min-height: 38px;
+  border: 0;
+  background: #f1f5f9;
+  color: #0f172a;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rascunho-qtd button:not(:disabled):hover {
+  background: #e2e8f0;
+}
+
+.manager-order-draft .rascunho-qtd input[type="number"] {
+  width: 52px;
+  min-height: 38px;
+  border: 0;
+  border-radius: 0;
+  padding: 0 4px;
+  text-align: center;
+  font: inherit;
+  font-weight: 700;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.manager-order-draft .rascunho-qtd input[type="number"]:focus {
+  box-shadow: none;
+}
+
+.rascunho-qtd input::-webkit-outer-spin-button,
+.rascunho-qtd input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.rascunho-obs {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid #d8dde3;
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: #1a1a2e;
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+
+.rascunho-subtotal {
+  color: #008f70;
+  font-size: 16px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.rascunho-total {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 12px;
+  border-top: 2px solid #e9ecef;
+  font-size: 17px;
+}
+
+.rascunho-enviar {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 10px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.rascunho-enviar:disabled,
+.rascunho-remover:disabled,
+.btn-adicionar-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* ===== PAINEL ATIVO ===== */
+/* Total e botões (Cardápio, Imprimir, Fechar) ficam sempre no rodapé do painel;
+   só a lista de pedidos rola. */
+.painel-lateral > .painel-ativo {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.painel-ativo {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.painel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding-bottom: 15px;
+  border-bottom: 2px solid #f0f0f0;
+}
+
+.painel-header h2 {
+  font-size: 28px;
+  color: var(--t-ink);
+}
+
+.painel-status {
+  display: flex;
+  gap: 20px;
+  font-size: 14px;
+  color: #666;
+  flex-wrap: wrap;
+}
+
+.painel-status .status-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.painel-status .status-item strong {
+  color: #1a1a2e;
+}
+
+/* ===== LISTA DE PEDIDOS ===== */
+.lista-pedidos {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin-right: -8px;
+  padding-right: 8px;
+}
+
+.lista-pedidos h3 {
+  font-size: 16px;
+  margin-bottom: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--t-ink);
+}
+
+.pedido-item {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto 26px;
+  align-items: center;
+  column-gap: 8px;
+  padding: 12px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: #f8f9fa;
+  margin-bottom: 8px;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+
+.pedido-item:has(.pedido-unidades) {
+  background: #fff;
+}
+
+.pedido-item-aberto {
+  border-color: #7dd3fc;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.18);
+}
+.pedido-item:hover {
+  background: #f0f2f5;
+}
+
+.pedido-item .pedido-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+}
+
+.pedido-item .pedido-selecao {
+  flex: 0 0 18px;
+  width: 18px;
+  min-height: 18px;
+  margin: 0 2px 0 0;
+  accent-color: #00b894;
+}
+
+.selecionar-todos-itens {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.selecionar-todos-itens input {
+  width: 18px;
+  min-height: 18px;
+  margin: 0;
+  accent-color: #00b894;
+}
+
+.pedido-item .pedido-nome {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1a1a2e;
+}
+
+.pedido-item .pedido-qtd {
+  background: #e0e0e0;
+  padding: 2px 10px;
+  border-radius: 50px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #555;
+}
+
+.pedido-item .pedido-direita {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pedido-unidades {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding-top: 10px;
+}
+
+.pedido-item:not(.pedido-item-aberto) .pedido-unidades,
+.pedido-item:not(.pedido-item-aberto) .pedido-remover-todas {
+  display: none;
+}
+
+.pedido-unidade {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pedido-unidade > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: #475467;
+  font-size: 14px;
+}
+
+.pedido-unidade > div {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.pedido-selecao-produto {
+  display: flex;
+  align-items: center;
+}
+
+.pedido-selecao-grupo {
+  width: 18px;
+  height: 18px;
+}
+
+.pedido-toggle {
+  width: 26px;
+  min-height: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #475467;
+  font-size: 18px;
+}
+
+.pedido-remover-todas {
+  grid-column: 1 / -1;
+  justify-self: end;
+  margin-top: 4px;
+}
+
+.pedido-unidade > span {
+  grid-column: 1 / -1;
+  color: #667085;
+  font-size: 12px;
+}
+
+.pedido-item .pedido-qtd {
+  white-space: nowrap;
+}
+
+.pedido-item .pedido-preco {
+  font-weight: 600;
+  color: #00b894;
+  min-width: 70px;
+  text-align: right;
+}
+
+.btn-remover-unidade,
+.btn-remover-item {
+  width: auto;
+  min-width: 0;
+  min-height: 34px;
+  height: 34px;
+  padding: 7px 10px;
+  border: 1px solid #fda29b;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.1;
+  font-weight: 700;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.btn-remover-item:hover {
+  background: #d92d20;
+  transform: translateY(-1px);
+}
+
+/* ===== TOTAL ===== */
+.painel-total {
+  border-top: 2px solid #f0f0f0;
+  padding-top: 15px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.painel-total .total-label {
+  font-size: 16px;
+  color: #666;
+  font-weight: 600;
+}
+
+.painel-total .total-valor {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--t-brand-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== BOTÕES DO PAINEL ===== */
+.painel-acoes {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+}
+
+.btn-acao {
+  min-height: 56px;
+  padding: 12px;
+  border: none;
+  font-size: 16px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--t-radius-sm);
+  font-weight: 600;
+  box-shadow: var(--t-shadow-sm);
+}
+
+.btn-acao:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+}
+
+.btn-cardapio {
+  color: #fff;
+  background: var(--t-info);
+}
+
+.btn-imprimir {
+  color: #fff;
+  background: var(--t-warn);
+}
+
+.btn-fechar {
+  color: #fff;
+  background: var(--t-brand);
+}
+
+.btn-fechar-painel {
+  background: transparent;
+  color: #999;
+  border: none;
+  font-size: 24px;
+  cursor: pointer;
+  padding: 0 5px;
+  transition: all 0.3s ease;
+}
+
+.btn-fechar-painel:hover {
+  color: #e74c3c;
+  transform: rotate(90deg);
+}
+
+/* ===== Telas menores ===== */
+@media (max-width: 1024px) {
+  .painel-lateral {
+    position: static;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .painel-lateral {
+    padding: 20px;
+  }
+
+  .painel-acoes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .painel-acoes .btn-acao {
+    min-width: 0;
+    padding-inline: 6px;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .pedido-item {
+    grid-template-columns: 22px minmax(0, 1fr) auto 26px;
+  }
+
+  .pedido-unidade {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .pedido-unidade > div {
+    justify-content: flex-end;
+  }
+
+  .pedido-unidade .btn-remover-unidade {
+    min-width: 74px;
+  }
+
+  .painel-header {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .painel-status {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .painel-lateral {
+    padding: 16px;
+  }
+
+  .painel-acoes .btn-acao {
+    min-height: 46px;
+    padding: 7px 4px;
+    font-size: 11px;
+    line-height: 1.15;
+    white-space: normal;
+  }
+
+  .pedido-item {
+    padding: 8px 10px;
+  }
+
+  .pedido-unidade > label {
+    font-size: 12px;
+  }
+}
+
+/* ===== TRANSFERIR ITENS / CONTA DO PAINEL ===== */
+.lista-pedidos-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.lista-pedidos-topo h3 {
+  margin: 0;
+}
+
+.btn-transferir {
+  padding: 6px 12px;
+  border: 1px solid #cfd8e3;
+  border-radius: 999px;
+  background: #fff;
+  color: #1d2939;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-transferir:hover,
+.btn-transferir[aria-expanded="true"] {
+  border-color: #155eef;
+  background: #eff4ff;
+  color: #155eef;
+}
+
+.transferir-box {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid #b2ccff;
+  border-radius: 12px;
+  background: #eff4ff;
+  font-size: 13px;
+}
+
+.transferir-box label {
+  font-weight: 700;
+}
+
+.transferir-box select {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid #cfd8e3;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.transferir-box small {
+  color: #475467;
+}
+
+.transferir-acoes {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-transferir-confirmar,
+.btn-transferir-cancelar {
+  flex: 1;
+  min-height: 40px;
+  border: 0;
+  border-radius: 8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-transferir-confirmar {
+  background: #155eef;
+  color: #fff;
+}
+
+.btn-transferir-confirmar:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.btn-transferir-cancelar {
+  background: #fff;
+  color: #344054;
+  border: 1px solid #cfd8e3;
+}
+
+.painel-conta {
+  border-top: 2px solid #f0f0f0;
+  padding-top: 10px;
+}
+
+.painel-conta .bill-lines {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.painel-conta .painel-total {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.painel-parcial {
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+
+.painel-parcial summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #ecfdf3;
+  color: #067647;
+  cursor: pointer;
+  list-style: none;
+}
+
+.painel-parcial summary::-webkit-details-marker {
+  display: none;
+}
+
+.painel-parcial summary span {
+  color: #344054;
+}
+
+.painel-parcial .partial-payments {
+  margin: 6px 0 0;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.transferir-titulo {
+  font-size: 14px;
+}
+
+.transferir-todos {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.transferir-todos input,
+.transferir-item-nome input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #155eef;
+}
+
+.transferir-itens {
+  display: grid;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.transferir-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #d0d5dd;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.transferir-item.is-marcado {
+  border-color: #155eef;
+  box-shadow: inset 0 0 0 1px #155eef;
+}
+
+.transferir-item-nome {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.transferir-item-nome small {
+  display: block;
+  color: #667085;
+  font-weight: 400;
+}
+
+.transferir-qtd {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+}
+
+.transferir-qtd[hidden] {
+  display: none;
+}
+
+.transferir-qtd button {
+  width: 30px;
+  height: 30px;
+  border: 1px solid #cfd8e3;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.transferir-qtd small {
+  color: #667085;
+}
+
+/* ===== Remover itens e lista de pedidos ===== */
+.btn-remover-unidade {
+  background: var(--t-paper);
+  border: 1px solid #fecaca;
+  color: var(--t-danger);
+}
+
+.btn-remover-unidade:hover {
+  background: var(--t-danger-soft);
+}
+
+.lista-pedidos .pedido-item {
+  border: 1px solid var(--t-line);
+  border-radius: var(--t-radius-sm);
+  background: var(--t-paper);
+}
+
+.lista-pedidos .pedido-item:hover {
+  border-color: var(--t-brand-line);
+}
+
+/* Com o cabeçalho mais baixo, o painel lateral fixo ganha altura. Só em telas largas:
+   até 1024px o painel fica abaixo das mesas com altura automática. */
+@media (min-width: 1025px) {
+  .painel-lateral {
+    height: calc(100vh - 90px);
+    top: 70px;
+  }
+}

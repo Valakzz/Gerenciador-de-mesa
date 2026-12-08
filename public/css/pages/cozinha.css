@@ -1,0 +1,386 @@
+body {
+  margin: 0;
+}
+
+/* Pensada para tablet: barra colada no topo e pouco espaço nas laterais. */
+.app {
+  max-width: none;
+  margin: 0;
+  padding: 0 0 16px;
+}
+
+.app > :not(.topbar) {
+  margin-left: 6px;
+  margin-right: 6px;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 6px;
+  padding: 8px 12px;
+  border-radius: 0;
+}
+
+.topbar h1 {
+  margin: 0;
+  font-size: clamp(1.3rem, 2vw, 2rem);
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sound-status {
+  color: var(--t-muted);
+  font-size: 0.8rem;
+}
+
+.status {
+  padding: 7px 10px;
+  background: var(--t-info-tint);
+  color: var(--t-info);
+  font-size: 0.85rem;
+}
+
+.status.offline {
+  background: var(--t-warn-tint);
+  color: #92400e;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+/* Contadores compactos: rótulo e número na mesma linha. */
+.summary-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--t-line);
+  border-radius: var(--t-radius);
+  background: var(--t-paper);
+  box-shadow: var(--t-shadow);
+}
+
+.summary-card .label {
+  display: block;
+  margin: 0;
+  color: var(--t-muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.summary-card .value {
+  font-size: 1.35rem;
+  line-height: 1.1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-card.pending .value {
+  color: var(--t-warn);
+}
+
+.summary-card.preparing .value {
+  color: var(--t-info);
+}
+
+.summary-card.ready .value {
+  color: var(--t-success);
+}
+
+.summary-card.total .value {
+  color: var(--t-ink);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(200px, 1fr));
+  gap: 6px;
+}
+
+.column {
+  overflow: hidden;
+  border: 1px solid var(--t-line);
+  border-radius: var(--t-radius);
+  background: var(--t-paper);
+  box-shadow: var(--t-shadow);
+}
+
+.column-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--t-line);
+  font-weight: 700;
+}
+
+.column-header.pending {
+  background: var(--t-warn-soft);
+  color: #92400e;
+}
+
+.column-header.preparing {
+  background: var(--t-info-soft);
+  color: #1e40af;
+}
+
+.column-header.ready {
+  background: var(--t-success-soft);
+  color: var(--t-success-strong);
+}
+
+.column-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 220px;
+  padding: 8px;
+}
+
+.pedido-card {
+  padding: 14px;
+  border: 1px solid var(--t-line);
+  border-radius: var(--t-radius);
+  background: var(--t-paper);
+  box-shadow: var(--t-shadow);
+  border-left: 4px solid var(--t-line-strong);
+}
+
+.pedido-number {
+  color: var(--t-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.pedido-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.mesa {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.badge {
+  white-space: nowrap;
+}
+
+.badge.pending {
+  background: var(--t-warn-tint);
+  color: #92400e;
+}
+
+.badge.preparing {
+  background: var(--t-info-tint);
+  color: #991b1b;
+}
+
+.badge.ready {
+  background: var(--t-success-soft);
+  color: #166534;
+}
+
+.pedido-item {
+  margin-bottom: 4px;
+  font-size: 1.03rem;
+  font-weight: 700;
+}
+
+.pedido-meta {
+  margin-bottom: 8px;
+  color: var(--t-muted);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.observacao {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--t-line);
+  color: var(--t-ink);
+  font-size: 0.85rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+button {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:hover {
+  transform: translateY(-1px);
+}
+
+.empty {
+  padding: 18px 12px;
+  border: 1px dashed var(--t-line);
+  border-radius: 12px;
+  background: #fafcff;
+  text-align: center;
+}
+
+.access-denied {
+  display: none;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid #fca5a5;
+  border-radius: 12px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-weight: 700;
+}
+
+.access-denied.visible {
+  display: block;
+}
+
+@media (max-width: 900px) {
+  .topbar-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  /* Uma coluna embaixo da outra: sem altura mínima, colunas vazias ficam curtas. */
+  .column-body {
+    min-height: 0;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+  }
+
+  .summary {
+    grid-template-columns: repeat(2, minmax(120px, 1fr));
+  }
+}
+
+/* Cancelar item (só aparece para o admin) */
+.pedido-header-right {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.cancel-item {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border: 2px solid #dc2626;
+  border-radius: 8px;
+  background: #fff;
+  color: #dc2626;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0 2px;
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cancel-item:hover,
+.cancel-item:focus-visible {
+  background: #dc2626;
+  color: #fff;
+}
+
+/* Pendente: contorno pulsando na cor de "pendente" até alguém iniciar o preparo. */
+@keyframes pendente-pulsando {
+  0%,
+  100% {
+    border-color: #f59e0b;
+    box-shadow: 0 0 0 0 rgb(245 158 11 / 55%);
+  }
+  50% {
+    border-color: #fcd34d;
+    box-shadow: 0 0 0 7px rgb(245 158 11 / 0%);
+  }
+}
+
+.pedido-card:has(.badge.pendente) {
+  border: 3px solid #f59e0b;
+  animation: pendente-pulsando 1.4s ease-in-out infinite;
+  border-left-color: #f59e0b;
+}
+
+/* ===== Aparência: superfícies e cores de status ===== */
+
+.topbar .status.offline {
+  background: rgb(220 38 38 / 25%);
+  border-color: rgb(248 113 113 / 50%);
+}
+
+.pedido-card:has(.badge.em_preparo) {
+  border-left-color: var(--t-info);
+}
+.pedido-card:has(.badge.pronto) {
+  border-left-color: var(--t-success);
+}
+
+/* Celular: título em cima e ações numa linha que rola de lado. */
+@media (max-width: 600px) {
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .topbar .topbar-actions {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    margin-inline: -12px;
+    padding: 0 12px 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .topbar .topbar-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .topbar .topbar-actions > * {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 8px 14px;
+    white-space: nowrap;
+  }
+
+  .topbar .topbar-actions .sound-status {
+    display: flex;
+    align-items: center;
+    padding-inline: 0;
+  }
+
+  /* O menu do usuário (com o Sair) fica no fim da linha, separado das demais. */
+  .topbar .topbar-actions .user-menu {
+    margin-left: auto;
+  }
+}

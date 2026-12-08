@@ -16,7 +16,8 @@
     "test:db": "TEST_DATABASE_URL=${TEST_DATABASE_URL:-postgres://postgres:postgres@127.0.0.1:55432/gm_test} node --test --test-concurrency=1 test/*.test.js",
     "lint": "eslint .",
     "format": "prettier --write \"public/**/*.{css,html}\" \"views/**/*.html\" \"**/*.md\"",
-    "format:check": "prettier --check \"public/**/*.{css,html}\" \"views/**/*.html\" \"**/*.md\""
+    "format:check": "prettier --check \"public/**/*.{css,html}\" \"views/**/*.html\" \"**/*.md\"",
+    "usuario:criar": "node scripts/create-user.js"
   },
   "keywords": [],
   "author": "AlcindoReboucas",
@@ -26,6 +27,7 @@
     "express": "^5.3.0",
     "express-rate-limit": "^7.5.1",
     "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
     "pg": "^8.21.0",
     "pino": "^9.14.0",
     "pino-http": "^10.5.0"

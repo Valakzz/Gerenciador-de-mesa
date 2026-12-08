@@ -1,3 +1,4 @@
+import "./config/env.js";
 import express from "express";
 import helmet from "helmet";
 import { pinoHttp } from "pino-http";
@@ -19,7 +20,7 @@ app.use(pinoHttp({
     autoLogging: { ignore: (request) => !request.url.startsWith("/api") || request.url.startsWith("/api/eventos") },
     customLogLevel: (_request, response, error) => {
         if (error || response.statusCode >= 500) return "error";
-        // 4xx são respostas esperadas (token errado, validação): só aparecem com LOG_LEVEL=info.
+        // 4xx são respostas esperadas (sessão expirada, validação): só aparecem com LOG_LEVEL=info.
         return "info";
     }
 }));

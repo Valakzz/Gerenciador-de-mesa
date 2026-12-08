@@ -1,0 +1,73 @@
+/*
+ * Design tokens: cores, raios, sombras e fontes. É o ÚNICO lugar com valores de cor;
+ * os outros arquivos usam var(--t-...). Carregado primeiro em todas as páginas.
+ *
+ * --t-*      paleta e medidas do sistema (marca, neutros, status, raios, sombras, fontes)
+ * --estado-* cores dos estados da mesa (gerenciador e garçom)
+ * --m-*      cores da planta do mapa de mesas (gerenciador)
+ */
+
+:root {
+  /* Paleta do Restaurante Alcindo (tirada do logo: mar, sol e areia) */
+  --t-nav: #0a3550; /* mar profundo: cabeçalhos */
+  --t-nav-2: #0f5a85; /* mar aberto: fim do degradê dos cabeçalhos */
+  --t-brand: #0d74b5; /* azul-oceano do nome ALCINDO: botões e destaques (branco sobre ele: 5.0:1, AA) */
+  --t-brand-strong: #0a5f95;
+  --t-brand-soft: #e7f4fc;
+  --t-brand-line: #b6dcf3; /* bordas de hover e seleção */
+  --t-sun: #f39a1e; /* laranja do sol: só bordas e detalhes; nunca fundo de texto branco (2.2:1) */
+  --t-sun-strong: #d97b06;
+  --t-sun-soft: #fff4e3;
+  --t-sand: #f6e7c8; /* areia: faixas decorativas */
+  --t-ink: #0c2a3d;
+  --t-ink-2: #2f4a5c;
+  --t-muted: #566d7d; /* 5.0:1 sobre o fundo areia (AA) */
+  --t-line: #e6e1d6;
+  --t-line-strong: #d3cab8;
+  --t-bg: #faf6ee; /* fundo areia clara */
+  --t-paper: #ffffff;
+  /* Anéis de foco e sombras coloridas derivados da marca */
+  --t-brand-ring: rgb(13 116 181 / 20%);
+  --t-brand-ring-strong: rgb(13 116 181 / 45%);
+  /* Sucesso continua verde (pronto, pago, livre): a cor da marca não substitui a semântica. */
+  --t-success: #15803d;
+  --t-success-strong: #166534;
+  --t-success-soft: #dcfce7;
+  --t-warn: #d97706;
+  --t-warn-soft: #fffbeb;
+  --t-warn-tint: #fef3c7; /* âmbar um tom mais forte que o -soft (faixas e selos) */
+  --t-danger: #dc2626;
+  --t-danger-soft: #fef2f2;
+  --t-info: #2563eb;
+  --t-info-soft: #eff6ff;
+  --t-info-tint: #dbeafe; /* azul um tom mais forte que o -soft */
+
+  --t-radius: 14px;
+  --t-radius-sm: 10px;
+  --t-shadow-sm: 0 1px 2px rgb(10 53 80 / 6%);
+  --t-shadow: 0 1px 3px rgb(10 53 80 / 6%), 0 6px 16px -4px rgb(10 53 80 / 9%);
+  --t-shadow-lg: 0 12px 32px -8px rgb(10 53 80 / 22%);
+  --t-font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
+  --t-font-display: "Georgia", "Times New Roman", serif; /* títulos do cardápio */
+  --t-font-num: "Space Grotesk", var(--t-font);
+
+  /* Estados da mesa: as mesmas cores no gerenciador (grade e mapa) e no garçom.
+     livre = verde, ocupada = azul, inativa (30+ min sem pedido) = âmbar,
+     fechamento_pendente (conta impressa ou parcial) = vermelho. */
+  --estado-livre: #059669;
+  --estado-livre-soft: #ecfdf5;
+  --estado-ocupada: #0d74b5;
+  --estado-ocupada-soft: #e7f4fc;
+  --estado-inativa: #d97706;
+  --estado-inativa-soft: #fffbeb;
+  --estado-conta: #dc2626;
+  --estado-conta-soft: #fef2f2;
+
+  /* Planta do mapa de mesas no gerenciador (chão, areia e mar) */
+  --m-chao: #eef2f6;
+  --m-areia: #f2e3bf;
+  --m-areia-grao: #e4cf9c;
+  --m-mar: #38a3c9;
+  --m-mar-fundo: #1d7fa6;
+  --m-espuma: #ffffff;
+}

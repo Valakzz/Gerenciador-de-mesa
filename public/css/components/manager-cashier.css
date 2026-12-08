@@ -1,0 +1,156 @@
+/*
+ * Fechamento de conta pelo gerenciador (js/components/manager-cashier.js):
+ * itens a pagar, formas de pagamento, desconto e troco.
+ */
+
+.manager-checkout {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.manager-checkout-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid #f0f0f0;
+}
+
+.manager-checkout-header h2 {
+  color: #1a1a2e;
+  font-size: 21px;
+}
+
+.manager-checkout-items {
+  max-height: 32vh;
+  overflow-y: auto;
+}
+
+.manager-checkout-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.manager-checkout-item > input {
+  flex: 0 0 18px;
+  width: 18px;
+  min-height: 18px;
+  margin: 3px 0 0;
+  padding: 0;
+  accent-color: #00b894;
+}
+
+.manager-checkout-item > div {
+  flex: 1;
+}
+
+.selecionar-todos-itens input {
+  flex: 0 0 18px;
+}
+
+.manager-checkout-muted {
+  margin-top: 3px;
+  color: #666;
+  font-size: 13px;
+}
+
+.manager-checkout-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 2px solid #f0f0f0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.manager-checkout fieldset {
+  min-width: 0;
+  border: 0;
+}
+
+.manager-payment-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-right: 42px;
+}
+
+.manager-payment-remove {
+  position: absolute;
+  top: 22px;
+  right: 0;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fef3f2;
+  color: #b42318;
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.manager-payment-remove:hover {
+  background: #fee4e2;
+}
+
+.manager-payment-remove[hidden] {
+  display: none;
+}
+
+.manager-payment-row label,
+.manager-discount {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.manager-payment-row select,
+.manager-payment-row input,
+.manager-discount input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid #cfd8e3;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+}
+
+.manager-cash-change {
+  color: #067647;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.manager-cash-change.error {
+  color: #b42318;
+}
+
+.manager-discount {
+  margin-top: 12px;
+}
+
+.manager-checkout-submit {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 12px;
+}
+
+.manager-checkout-item input[type="number"] {
+  width: 84px;
+  min-width: 84px;
+  padding: 6px 10px;
+  text-align: center;
+}

@@ -147,17 +147,14 @@ function normalizeOrderItems(rawItems) {
  * Cria um pedido de forma idempotente. Retorna `{ replayed, body }`; quando a
  * mesma Idempotency-Key é reenviada com o mesmo conteúdo, devolve a resposta original.
  */
-export async function createOrder({ role, nicknameHeader, body, idempotencyKey: rawKey }) {
+/**
+ * O responsável vem do usuário logado (JWT), nunca do corpo da requisição.
+ */
+export async function createOrder({ role, nickname: userNickname, body, idempotencyKey: rawKey }) {
     if (!["garcom", "admin"].includes(role)) throw httpError("Seu perfil não pode registrar pedidos", 403);
     const mesaId = parsePositiveInteger(body?.mesa_id, "mesa_id");
     const items = normalizeOrderItems(body?.itens);
-    const nickname = role === "garcom"
-        ? normalizeWaiterNickname(nicknameHeader || body?.garcom_nickname)
-        : ADMIN_NICKNAME;
-    if (role === "garcom" && body?.garcom_nickname
-        && normalizeWaiterNickname(body.garcom_nickname) !== nickname) {
-        throw httpError("O apelido do pedido não corresponde à sessão do garçom", 403);
-    }
+    const nickname = role === "garcom" ? normalizeWaiterNickname(userNickname) : ADMIN_NICKNAME;
     const idempotencyKey = requireIdempotencyKey(rawKey);
 
     const canonicalItems = [...items].sort((a, b) => a.comidaId - b.comidaId
@@ -287,7 +284,7 @@ async function paidQuantity(client, itemId) {
 }
 
 /** Altera quantidade e/ou status de preparo de uma linha, respeitando o perfil de quem pede. */
-export async function updateOrderItem({ itemId, role, nicknameHeader, body }) {
+export async function updateOrderItem({ itemId, role, nickname: userNickname, body }) {
     const quantity = body?.quantidade === undefined ? null : parsePositiveInteger(body.quantidade, "quantidade");
     const nextStatus = body?.status === undefined ? null : validateItemStatus(body.status);
     if (quantity !== null && !["garcom", "admin"].includes(role)) {
@@ -309,7 +306,7 @@ export async function updateOrderItem({ itemId, role, nicknameHeader, body }) {
         if (item.pedido_status !== "aberto") throw httpError("O pedido não está aberto", 409);
         if (role === "garcom") {
             if (item.garcom_nickname !== ADMIN_NICKNAME) {
-                const nickname = normalizeWaiterNickname(nicknameHeader);
+                const nickname = normalizeWaiterNickname(userNickname);
                 if (nickname !== item.garcom_nickname) throw httpError("Este pedido pertence a outro garçom", 403);
             }
             if (item.status_preparo !== "pronto" || nextStatus !== "entregue") {

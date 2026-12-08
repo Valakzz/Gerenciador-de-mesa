@@ -1,0 +1,552 @@
+/*
+ * Tela de estoque: cadastro fixo à esquerda e itens em cartões compactos à direita.
+ * A estrutura (cabeçalho, painéis, campos) vem de components/admin-layout.css.
+ */
+
+/* Rótulo em cima, campo embaixo (antes a descrição ficava espremida ao lado do texto) */
+.inventory-form label,
+.inventory-edit-form label,
+.inventory-movement-form label {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+
+.inventory-form textarea,
+.inventory-edit-form textarea {
+  font: inherit;
+  resize: vertical;
+}
+
+@media (max-width: 680px) {
+  /* No celular a consulta do estoque vem antes do cadastro, que é menos frequente */
+  .inventory-layout > .panel:last-child {
+    order: -1;
+  }
+}
+
+.inventory-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(14px, 1.4vw, 24px);
+}
+
+.inventory-shell .page-header > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.inventory-shell .page-header small {
+  display: inline;
+}
+
+.inventory-create {
+  position: sticky;
+  top: 90px;
+}
+
+.inventory-create h2,
+.inventory-toolbar h2 {
+  margin: 0 0 12px;
+  font-size: 1.15rem;
+}
+
+.inventory-form,
+.inventory-edit-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.inventory-form label,
+.inventory-edit-form label,
+.inventory-movement-form label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  color: var(--t-ink-2);
+  font-size: 0.85rem;
+}
+
+.inventory-form textarea,
+.inventory-edit-form textarea {
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 12px;
+  font: inherit;
+  resize: vertical;
+}
+
+.inventory-span {
+  grid-column: 1 / -1;
+}
+
+.inventory-form .primary {
+  margin-top: 4px;
+}
+
+/* ===== Barra de busca e resumo ===== */
+.inventory-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.inventory-toolbar h2 {
+  margin-bottom: 2px;
+}
+
+.inventory-toolbar p {
+  margin: 0;
+}
+
+.inventory-search {
+  display: grid;
+  gap: 5px;
+  width: min(100%, 320px);
+  margin: 0;
+}
+
+/* ===== Cartões dos itens ===== */
+.inventory-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+.inventory-grid > .empty {
+  grid-column: 1 / -1;
+  border: 1px dashed var(--t-line-strong);
+  border-radius: var(--t-radius);
+  background: var(--t-paper);
+}
+
+.inventory-item {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--t-line);
+  border-left: 5px solid var(--t-brand);
+  border-radius: var(--t-radius);
+  background: var(--t-paper);
+  box-shadow: var(--t-shadow);
+}
+
+.inventory-item.low-stock {
+  border-color: #fde68a;
+  border-left-color: #f59e0b;
+}
+
+.inventory-item-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.inventory-item h3 {
+  margin: 0 0 4px;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.inventory-category {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: var(--t-ink-2);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.inventory-badge {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.inventory-badge.ok {
+  background: var(--t-brand-soft);
+  color: var(--t-brand-strong);
+}
+
+.inventory-badge.low {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.inventory-balance {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.inventory-balance > strong {
+  font-size: 1.9rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-balance .muted {
+  margin-left: auto;
+}
+
+.inventory-meter {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #eef2f6;
+}
+
+.inventory-meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--t-brand);
+}
+
+.low-stock .inventory-meter span {
+  background: #f59e0b;
+}
+
+/* Movimentação rápida: operação, quantidade e botão numa linha. */
+.inventory-movement-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--t-line);
+}
+
+.inventory-movement-form .primary {
+  width: auto;
+  margin: 0;
+}
+
+/* Edição e histórico ficam recolhidos para o cartão não ficar enorme. */
+.inventory-extras {
+  display: grid;
+  gap: 8px;
+}
+
+.inventory-details {
+  border: 1px solid var(--t-line);
+  border-radius: var(--t-radius-sm);
+  background: #f8fafc;
+}
+
+.inventory-details > summary {
+  padding: 10px 12px;
+  color: var(--t-ink-2);
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.inventory-details[open] > summary {
+  border-bottom: 1px solid var(--t-line);
+}
+
+.inventory-details > form,
+.inventory-history-list {
+  padding: 12px;
+}
+
+.inventory-edit-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inventory-edit-actions button {
+  min-height: 40px;
+  margin: 0;
+}
+
+.inventory-history-list {
+  max-height: 240px;
+  overflow-y: auto;
+  font-size: 0.88rem;
+}
+
+.inventory-history-row {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--t-line);
+}
+
+.inventory-history-row:last-child {
+  border-bottom: 0;
+}
+
+/* ===== Campos de produto do cardápio ===== */
+.inventory-product-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #bbf7d0;
+  border-radius: var(--t-radius-sm);
+  background: var(--t-brand-soft);
+}
+
+.inventory-product-fields[hidden],
+[data-supply-fields][hidden] {
+  display: none;
+}
+
+.inventory-form .inventory-check,
+.inventory-edit-form .inventory-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--t-ink);
+  font-size: 0.92rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.inventory-check input {
+  flex: 0 0 20px;
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+}
+
+.inventory-hint {
+  display: block;
+  color: var(--t-muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.inventory-new-category > summary {
+  color: var(--t-brand-strong);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.inventory-new-category-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.inventory-new-category-body button {
+  min-height: 40px;
+}
+
+/* ===== Filtros por categoria ===== */
+.inventory-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.inventory-filter {
+  min-height: 38px;
+  padding: 7px 14px;
+  border: 1px solid var(--t-line-strong);
+  border-radius: 999px;
+  background: var(--t-paper);
+  color: var(--t-ink-2);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.inventory-filter span {
+  margin-left: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  font-size: 0.78rem;
+}
+
+.inventory-filter.active {
+  border-color: var(--t-brand);
+  background: var(--t-brand);
+  color: #fff;
+}
+
+.inventory-filter.active span {
+  background: rgb(255 255 255 / 22%);
+}
+
+/* ===== Linha de preço e preparo no cartão ===== */
+.inventory-product-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.inventory-price {
+  color: var(--t-brand-strong);
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: var(--t-ink-2);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.inventory-chip.kitchen {
+  background: var(--t-info-soft);
+  color: #1e40af;
+}
+
+.inventory-chip.direct {
+  background: #f5f3ff;
+  color: #5b21b6;
+}
+
+.inventory-item.supply {
+  border-left-color: #94a3b8;
+}
+
+/* ===== Foto do produto ===== */
+.inventory-item-heading {
+  align-items: center;
+}
+
+.inventory-item-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.inventory-thumb {
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  object-fit: cover;
+  background: #f1f5f9;
+}
+
+.inventory-photo-edit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.inventory-photo-edit img,
+.inventory-photo-empty {
+  width: 96px;
+  height: 72px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: #f1f5f9;
+}
+
+.inventory-photo-empty {
+  display: grid;
+  place-items: center;
+  color: var(--t-muted);
+  font-size: 0.8rem;
+}
+
+.inventory-photo-edit > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inventory-edit-form .inventory-photo-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.inventory-photo-remove {
+  min-height: 40px;
+  margin: 0;
+}
+
+.inventory-chip.unavailable {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.inventory-form input[type="file"] {
+  min-height: 0;
+  padding: 8px;
+  background: var(--t-paper);
+}
+
+@media (max-width: 900px) {
+  .inventory-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inventory-create {
+    position: static;
+  }
+}
+
+@media (max-width: 520px) {
+  .inventory-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inventory-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .inventory-search {
+    width: 100%;
+  }
+
+  .inventory-form,
+  .inventory-edit-form,
+  .inventory-movement-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inventory-movement-form .primary {
+    width: 100%;
+  }
+}
+
+input[type="file"]::file-selector-button {
+  background-color: #059669;
+  border: 1px solid #1d4ed8;
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+header {
+  background-color: #991b1b;
+}

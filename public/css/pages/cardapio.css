@@ -1,0 +1,486 @@
+/* Cardápio público (/cardapio): visual do Restaurante Alcindo (mar, sol e areia), legível no celular.
+   Página independente das telas internas: carrega só base/tokens.css e este arquivo. */
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--t-bg);
+  color: var(--t-ink);
+  font: 16px/1.5 var(--t-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ===== Topo ===== */
+.menu-hero {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 80% 20%, rgb(243 154 30 / 50%), transparent 32%),
+    linear-gradient(180deg, var(--t-nav) 0%, #0f5a85 70%, #1f8cc4 100%);
+  color: #fafaf9;
+  text-align: center;
+}
+
+.menu-hero-inner {
+  width: min(900px, 100%);
+  margin: 0 auto;
+  padding: clamp(36px, 8vw, 72px) clamp(16px, 4vw, 32px) clamp(32px, 7vw, 60px);
+}
+
+.menu-logo {
+  width: 76px;
+  height: 76px;
+  margin-bottom: 14px;
+  padding: 8px;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 10px 30px -10px rgb(0 0 0 / 60%);
+  object-fit: contain;
+}
+
+.menu-kicker {
+  margin: 0;
+  color: #fdba74;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.menu-hero h1 {
+  margin: 6px 0 8px;
+  font-family: var(--t-font-display);
+  font-size: clamp(2.2rem, 7vw, 3.6rem);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.05;
+}
+
+.menu-subtitle {
+  margin: 0 auto;
+  max-width: 34ch;
+  color: #d6d3d1;
+}
+
+/* ===== Busca e categorias (fixas no topo ao rolar) ===== */
+.menu-nav {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  border-bottom: 1px solid var(--t-line);
+  background: rgb(250 247 242 / 92%);
+  backdrop-filter: blur(10px);
+}
+
+.menu-nav-inner,
+.menu-content,
+.menu-footer-inner,
+.menu-footer-bottom {
+  width: min(1240px, 100%);
+  margin: 0 auto;
+  padding-inline: clamp(14px, 4vw, 32px);
+}
+
+.menu-nav-inner {
+  display: grid;
+  gap: 10px;
+  padding-block: 12px;
+}
+
+.menu-search {
+  position: relative;
+  display: block;
+}
+
+.menu-search svg {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  width: 20px;
+  height: 20px;
+  fill: var(--t-muted);
+  transform: translateY(-50%);
+}
+
+.menu-search input {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 16px 10px 44px;
+  border: 1px solid var(--t-line);
+  border-radius: 999px;
+  background: var(--t-paper);
+  color: var(--t-ink);
+  font: inherit;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+}
+
+.menu-search input:focus {
+  outline: none;
+  border-color: var(--t-sun-strong);
+  box-shadow: 0 0 0 3px rgb(194 65 12 / 15%);
+}
+
+.menu-categories {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.menu-categories::-webkit-scrollbar {
+  display: none;
+}
+
+.menu-chip {
+  flex: 0 0 auto;
+  padding: 8px 16px;
+  border: 1px solid var(--t-line);
+  border-radius: 999px;
+  background: var(--t-paper);
+  color: var(--t-ink);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.menu-chip:hover {
+  border-color: var(--t-sun-strong);
+  color: var(--t-sun-strong);
+}
+
+.menu-chip.active {
+  border-color: var(--t-ink);
+  background: var(--t-ink);
+  color: #fff;
+}
+
+/* ===== Seções e produtos ===== */
+.menu-content {
+  padding-block: 24px 16px;
+}
+
+.menu-section {
+  scroll-margin-top: 140px;
+  margin-bottom: 36px;
+}
+
+.menu-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--t-line);
+}
+
+.menu-section-heading h2 {
+  margin: 0;
+  font-family: var(--t-font-display);
+  font-size: clamp(1.4rem, 3.5vw, 1.8rem);
+}
+
+.menu-section-heading span {
+  color: var(--t-muted);
+  font-size: 0.88rem;
+}
+
+.menu-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.menu-item {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--t-line);
+  border-radius: 18px;
+  background: var(--t-paper);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 4%),
+    0 8px 24px -16px rgb(0 0 0 / 25%);
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.menu-item:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 4%),
+    0 16px 32px -16px rgb(0 0 0 / 30%);
+}
+
+/* Moldura fixa: toda foto ocupa exatamente 16:10, seja ela retrato ou paisagem. */
+.menu-item-media {
+  position: relative;
+  flex: none;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--t-sun-soft), #fef3c7);
+}
+
+.menu-item-media img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.menu-item-placeholder {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-size: 3.2rem;
+  opacity: 0.85;
+}
+
+.menu-tag {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgb(28 25 23 / 85%);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.menu-item-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px 16px;
+}
+
+.menu-item h3 {
+  margin: 0;
+  font-size: 1.08rem;
+  line-height: 1.3;
+}
+
+.menu-item p {
+  margin: 0;
+  color: var(--t-muted);
+  font-size: 0.92rem;
+}
+
+.menu-price {
+  margin-top: auto;
+  padding-top: 6px;
+  color: var(--t-success);
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-item.sold-out {
+  opacity: 0.6;
+}
+
+.menu-item.sold-out img,
+.menu-item.sold-out .menu-item-placeholder {
+  filter: grayscale(1);
+}
+
+.menu-item.sold-out .menu-price {
+  color: var(--t-muted);
+  text-decoration: line-through;
+}
+
+.menu-empty {
+  padding: 48px 0;
+  color: var(--t-muted);
+  text-align: center;
+}
+
+/* ===== Rodapé: faixa de mar profundo com o sol do logo no topo ===== */
+.menu-footer {
+  margin-top: 48px;
+  border-top: 4px solid var(--t-sun-strong);
+  background: radial-gradient(circle at 88% 0%, rgb(243 154 30 / 22%), transparent 35%), var(--t-nav);
+  color: #e6eef4;
+}
+
+.menu-footer-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 32px;
+  padding-block: 36px 28px;
+}
+
+.menu-footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.menu-footer-brand img {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: #fff;
+  object-fit: contain;
+}
+
+.menu-footer-name {
+  margin: 0;
+  color: #fff;
+  font-family: var(--t-font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.menu-footer-tagline {
+  margin: 4px 0 0;
+  color: #b9cfdd;
+  font-size: 0.95rem;
+}
+
+.menu-footer-info h2 {
+  margin: 0 0 10px;
+  color: #ffd08a;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.menu-footer-info ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.menu-footer-info li {
+  position: relative;
+  padding-left: 18px;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.menu-footer-info li::before {
+  content: "";
+  position: absolute;
+  top: 0.55em;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--t-sun-strong);
+}
+
+.menu-footer-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding-block: 16px calc(20px + env(safe-area-inset-bottom));
+  border-top: 1px solid rgb(255 255 255 / 12%);
+  color: #9fb8c9;
+  font-size: 0.85rem;
+}
+
+.menu-footer-bottom p {
+  margin: 0;
+}
+
+.menu-footer-bottom a {
+  color: #ffd08a;
+  text-underline-offset: 3px;
+}
+
+.menu-footer-bottom a:hover {
+  color: #fff;
+}
+
+@media (max-width: 640px) {
+  .menu-footer-inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    padding-block: 28px 20px;
+  }
+
+  .menu-footer-bottom {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+/* Celular: cartão horizontal (foto à esquerda), mais produtos por tela. */
+@media (max-width: 560px) {
+  .menu-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .menu-item {
+    flex-direction: row;
+    border-radius: 14px;
+  }
+
+  .menu-item-media {
+    flex: 0 0 104px;
+    aspect-ratio: auto;
+    align-self: stretch;
+    min-height: 104px;
+  }
+
+  .menu-item-placeholder {
+    font-size: 2.2rem;
+  }
+
+  .menu-tag {
+    top: 6px;
+    left: 6px;
+    padding: 2px 8px;
+    font-size: 0.65rem;
+  }
+
+  .menu-item-body {
+    padding: 12px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .menu-item,
+  .menu-chip {
+    transition: none;
+  }
+}

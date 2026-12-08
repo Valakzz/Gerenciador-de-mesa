@@ -1,0 +1,39 @@
+/*
+ * Cabeçalho das telas internas: faixa de mar escuro com a linha do sol embaixo (como no logo).
+ * Uso: <header class="app-header"> … <div class="header-actions"> botões </div> </header>
+ * Só a aparência (cores). O layout do cabeçalho (altura, espaçamento, versão de celular)
+ * fica em quem o usa: components/admin-layout.css, pages/cozinha.css, pages/garcom.css e
+ * pages/gerenciador/layout.css.
+ */
+
+.app-header {
+  background: linear-gradient(120deg, var(--t-nav) 0%, var(--t-nav-2) 100%);
+  color: #f8fafc;
+  border: 0;
+  box-shadow: 0 6px 20px -10px rgb(10 53 80 / 60%);
+  border-bottom: 3px solid var(--t-sun);
+}
+
+.app-header h1 {
+  color: #f8fafc;
+  font-weight: 700;
+}
+
+.app-header small,
+.app-header .sound-status {
+  color: #cbd5e1;
+}
+
+/* Botões sobre o fundo escuro: translúcidos. O botão principal continua azul. */
+.app-header .header-actions > :is(button, a, .status):not(.primary, .btn-primary) {
+  background: rgb(255 255 255 / 10%);
+  border: 1px solid rgb(255 255 255 / 18%);
+  color: #f8fafc;
+  box-shadow: none;
+}
+
+.app-header .header-actions > :is(button, a):not(.primary, .btn-primary):hover {
+  background: rgb(255 255 255 / 18%);
+  border-color: rgb(255 255 255 / 28%);
+  color: #fff;
+}

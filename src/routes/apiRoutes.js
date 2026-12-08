@@ -1,7 +1,9 @@
 import express, { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { publishChange } from "../lib/events.js";
-import { authenticate, allowRoles } from "../middleware/auth.js";
+import { authenticate, allowRoles, rejectCrossSite } from "../middleware/auth.js";
+import authRoutes from "./authRoutes.js";
+import * as usuarios from "../controllers/usuariosController.js";
 import * as menu from "../controllers/menuController.js";
 import * as mesas from "../controllers/mesasController.js";
 import * as pedidos from "../controllers/pedidosController.js";
@@ -23,16 +25,8 @@ router.use(rateLimit({
     message: { error: "Muitas requisições. Aguarde alguns instantes e tente novamente." }
 }));
 
-/** Contra força bruta de tokens: só respostas 401 contam para este limite. */
-router.use(rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: Number(process.env.AUTH_FAILURES_PER_15_MIN || 30),
-    standardHeaders: "draft-7",
-    legacyHeaders: false,
-    requestWasSuccessful: (_request, response) => response.statusCode !== 401,
-    skipSuccessfulRequests: true,
-    message: { error: "Muitas tentativas com token inválido. Aguarde 15 minutos." }
-}));
+/** Escritas vindas de outro site são recusadas antes de qualquer outra coisa (CSRF). */
+router.use(rejectCrossSite);
 
 /** Após uma alteração bem-sucedida, avisa as telas conectadas (SSE) sobre o que mudou. */
 function notify(...scopes) {
@@ -47,13 +41,17 @@ function notify(...scopes) {
 /** Cardápio público para os clientes (só leitura, sem token). */
 router.get("/publico/cardapio", menu.cardapioPublico);
 
+/** Login, refresh, logout e usuário atual (o login tem limite próprio contra força bruta). */
+router.use("/auth", authRoutes);
+
 router.use(authenticate);
 
 router.get("/eventos", allowRoles(...ALL_ROLES), streamEventos);
-/** Perfil do token em uso (ex.: a cozinha mostra o "cancelar" só para o admin). */
-router.get("/sessao", allowRoles(...ALL_ROLES), (request, response) => {
-    response.json({ perfil: request.auth.role });
-});
+
+router.get("/usuarios", allowRoles("admin"), usuarios.listarUsuarios);
+router.post("/usuarios", allowRoles("admin"), usuarios.criarUsuario);
+router.put("/usuarios/:id", allowRoles("admin"), usuarios.atualizarUsuario);
+router.put("/usuarios/:id/senha", allowRoles("admin"), usuarios.redefinirSenha);
 
 router.get("/food", allowRoles(...ALL_ROLES), menu.listarComidas);
 router.get("/food/:id", allowRoles(...ALL_ROLES), menu.detalharComida);

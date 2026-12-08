@@ -1,0 +1,37 @@
+/*
+ * Superfícies e mensagens comuns.
+ *
+ *   .card / .panel        cartão branco com borda e sombra (use para qualquer bloco novo)
+ *   .notice               aviso no topo da tela (.success verde, .error vermelho)
+ *   .empty                texto de "nada para mostrar"
+ */
+
+.card,
+.panel {
+  border: 1px solid var(--t-line);
+  border-radius: var(--t-radius);
+  background: var(--t-paper);
+  box-shadow: var(--t-shadow);
+}
+
+.panel h2 {
+  color: var(--t-ink);
+}
+
+.notice {
+  border-radius: var(--t-radius-sm);
+}
+
+.notice.success {
+  background: var(--t-success-soft);
+  color: var(--t-success-strong);
+}
+
+.notice.error {
+  background: var(--t-danger-soft);
+  color: #b91c1c;
+}
+
+.empty {
+  color: var(--t-muted);
+}
